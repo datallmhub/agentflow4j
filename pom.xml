@@ -56,8 +56,8 @@
         <maven.compiler.target>17</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-        <spring-boot.version>3.5.16</spring-boot.version>
-        <spring-ai.version>1.0.9</spring-ai.version>
+        <spring-boot.version>4.2.0</spring-boot.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
         <resilience4j.version>2.4.0</resilience4j.version>
 
         <junit.version>5.10.2</junit.version>
@@ -66,12 +66,12 @@
 
         <!-- Security pins ahead of the Boot / Spring AI BOMs, each on the line
              the BOM already uses. Drop a pin once the BOM ships that version. -->
-        <tomcat.version>10.1.62</tomcat.version>
+        <tomcat.version>11.0.29</tomcat.version>
         <jackson-bom.version>2.23.0</jackson-bom.version>
         <!-- Jackson 3 comes in with the MCP SDK 1.0 (mcp-json-jackson3), which asks for 3.0.x. -->
         <jackson3-bom.version>3.3.0</jackson3-bom.version>
         <log4j2.version>2.26.1</log4j2.version>
-        <mcp.version>1.1.5</mcp.version>
+        <mcp.version>2.2.0</mcp.version>
     </properties>
 
     <dependencyManagement>

@@ -38,7 +38,7 @@ jobs:
           path: '**/target/site/jacoco/'
           if-no-files-found: ignore
 
-  # The published modules must keep building on the newer Spring AI lines.
+  # The published modules must keep building on the older Spring AI lines.
   # The samples are left out: they call provider APIs that differ between lines.
   spring-ai-compat:
     name: ${{ matrix.line }}
@@ -47,10 +47,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - line: Spring AI 1.1
-            versions: -Dspring-ai.version=1.1.8
-          - line: Spring AI 2.1 on Spring Boot 4.2
-            versions: -Dspring-boot.version=4.2.0 -Dspring-ai.version=2.1.0 -Dtomcat.version=11.0.27 -Dmcp.version=2.2.0
+          - line: Spring AI 1.0 on Spring Boot 3.5
+            versions: -Dspring-boot.version=3.5.16 -Dspring-ai.version=1.0.9 -Dtomcat.version=10.1.62 -Dmcp.version=1.1.5
+          - line: Spring AI 1.1 on Spring Boot 3.5
+            versions: -Dspring-boot.version=3.5.16 -Dspring-ai.version=1.1.8 -Dtomcat.version=10.1.62 -Dmcp.version=1.1.5
     steps:
       - uses: actions/checkout@v7
 
