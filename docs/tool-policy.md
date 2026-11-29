@@ -61,6 +61,31 @@ ExecutorAgent agent = ExecutorAgent.builder()
 
 `.and(other)` returns a new policy that requires both checks to pass. The first denial short-circuits — useful when one of the rules is expensive.
 
+## Tools the policy does not see
+
+The policy wraps the tools registered on the `ExecutorAgent`. Tools declared on the `ChatClient` itself, with `defaultToolCallbacks` for example, were never wrapped: they skip the policy and the tool-call record. When a policy is set, the agent logs their names once. To refuse them instead:
+
+```java
+ExecutorAgent.builder()
+        .chatClient(chatClient)
+        .tools(lookupOrder)
+        .toolPolicy(ToolPolicy.allowList("lookup_order"))
+        .rejectUngovernedTools(true)
+        .build();
+```
+
+## Keeping secrets out of the record
+
+Every call is recorded with its arguments and its result. A `ToolCallRedactor` rewrites that record before it leaves the agent, in the result, to listeners and in stream events:
+
+```java
+ExecutorAgent.builder()
+        .toolCallRedactor(ToolCallRedactor.maskingArguments("password", "token", "iban")
+                .and(ToolCallRedactor.truncatingResult(500)))
+```
+
+The tool still receives its real arguments and the model its real result. Both options are `@Experimental`: their API may change in a minor release.
+
 ## Default behaviour
 
 The default policy on an `ExecutorAgent.Builder` is `ToolPolicy.ALLOW_ALL`. No wrapping happens, so there is **zero overhead** when a policy is not configured.

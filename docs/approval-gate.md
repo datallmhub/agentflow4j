@@ -60,6 +60,31 @@ AgentResult resumed = graph.resume("run-42", ResumeOptions.ofApproval("payment.t
 - Adds `node` to the internal `ApprovalGate.APPROVED_KEY` set on the context. Chain `.withApproval(...)` to approve several nodes and `.withMessages(...)` to append messages.
 - Re-runs from where the gate paused. The default factories see the marker and let the node run.
 
+## Who approves
+
+The gate knows that a node was approved. Who may approve it is yours to decide, and `ApprovalVerifier` is where you say it:
+
+```java
+AgentGraph graph = AgentGraph.builder()
+        // nodes, edges ...
+        .approvalGate(ApprovalGate.requireFor("payment.transfer"))
+        .approvalVerifier(grant -> {
+            if (!approvers.mayApprove(grant.approver(), grant.nodeName())) {
+                throw new AccessDeniedException("not allowed to approve " + grant.nodeName());
+            }
+        })
+        .build();
+
+graph.resume("run-42", ResumeOptions.ofApproval("payment.transfer").approvedBy(currentUser.id()));
+```
+
+- `resume` calls the verifier for every approved node before it marks anything. An exception refuses the approval: it reaches the caller of `resume` and the run stays paused.
+- `approvedBy` names the approver. The graph does not authenticate that name: pass an identity your application has already established, with Spring Security for example.
+- Every approval goes to the [run log](run-log.md) as `APPROVAL_GRANTED` and to listeners through `onApprovalGranted`, with the approver.
+- With a verifier, `resume` is the only way to approve: a marker in the context a run starts with is dropped, and a node that writes it fails.
+
+`ApprovalVerifier` and `approvedBy` are `@Experimental`: their API may change in a minor release.
+
 ## Custom rule
 
 ```java

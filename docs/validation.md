@@ -26,7 +26,7 @@ The test names below link to the source. `graph`, `squad` and `checkpoint` are t
 
 **Checked by test.** [`PolicyToolCallbackTests`][squad-tests]`.deniesCallAndDoesNotInvokeDelegateWhenPolicyRefuses`, and for MCP tools [`McpToolCompatibilityTests`][squad-tests]`.mcpToolsGoThroughToolPolicyAndAudit`, which verifies that the MCP server never receives the denied call.
 
-**Limit.** The policy covers tools registered on the `ExecutorAgent`. Tools registered directly on the `ChatClient` bypass it. A rule matches on the name the tool is exposed under, and that name can change with the Spring AI line: see [MCP tools](mcp.md).
+**Limit.** The policy covers tools registered on the `ExecutorAgent`. Tools registered directly on the `ChatClient` bypass it: the agent logs their names once, and refuses to run when it was built with `rejectUngovernedTools(true)` ([`ToolResolutionFallbackTests`][squad-tests]`.toolsDeclaredOnTheChatClientAreRefusedWhenTheAgentAsksForIt`). A rule matches on the name the tool is exposed under, and that name can change with the Spring AI line: see [MCP tools](mcp.md).
 
 On Spring AI 1.0 and 1.1, a tool the agent never offered can still run ([CVE-2026-59318](https://spring.io/security/cve-2026-59318)). When the model names a tool that is not in the request, Spring AI looks it up in its global resolver. In a Spring Boot application that resolver knows the `ToolCallback` beans and the function beans of the whole application, and on 1.0 the tools of every `ToolCallbackProvider` bean too, MCP clients included. The agent never wrapped that tool, so the call skips the policy and the record of G-02. Spring AI 2.1, the line AF4J is built on since 1.1.0, refuses such a call by default. On 1.0 and 1.1, declare a resolver that knows nothing:
 
@@ -43,7 +43,7 @@ The run then fails instead of running the tool: [`ToolResolutionFallbackTests`][
 
 **Checked by test.** [`RecordingToolCallbackTests`][squad-tests]`.successCallIsRecordedWithParsedArgsAndResult` and `.failureCallIsRecordedWithErrorAndRethrows`. The denied MCP call in G-01 is asserted to be on the record as a failed call.
 
-**Limit.** The record is returned on the node's `AgentResult` and sent to listeners. Keeping it beyond the run is the application's job. The arguments and the result are recorded as they are: nothing masks a secret or a personal detail a tool receives or returns. A tool that Spring AI resolves outside the agent's list is not recorded: see the limit of G-01.
+**Limit.** The record is returned on the node's `AgentResult` and sent to listeners. Keeping it beyond the run is the application's job. The arguments and the result are recorded as they are unless the agent has a `ToolCallRedactor`, which masks or cuts them before they leave it (`.aRedactorMasksWhatIsRecordedButNotWhatTheToolReceives`). Nothing is masked by default. A tool that Spring AI resolves outside the agent's list is not recorded: see the limit of G-01.
 
 ### G-03. A budget stops the run before the next node
 
@@ -55,7 +55,9 @@ The run then fails instead of running the tool: [`ToolResolutionFallbackTests`][
 
 **Checked by test.** [`AgentGraphApprovalGateTests`][graph-tests]`.gateInterruptsBeforeFlaggedNodeAndPersistsCheckpoint`, `.unapprovedNodesStayGated` and `.resumeWithApprovedNodeBypassesGateAndCompletesNode`. The streaming path is covered by [`AgentGraphStreamGovernanceTests`][graph-tests]`.approvalGateInterruptsStreamBeforeFlaggedNode`.
 
-**Limit.** AF4J records that a node was approved, not who approved it. Deciding who may call `resume` belongs to the application, for example with Spring Security. Resuming needs a `CheckpointStore`. The approval is a marker in the graph state, under the key `__approval.granted`: a node that writes it, or a caller that starts the run with it, opens the gate (`.aNodeThatWritesTheApprovalMarkerOpensTheGate`). A `StatePolicy` that denies writes to that key closes the first path (`.aStatePolicyKeepsANodeFromWritingTheApprovalMarker`).
+An approval can be checked and attributed: an `ApprovalVerifier` refuses it before anything is marked (`.aVerifierThatRefusesKeepsTheRunPaused`), and the approver named with `approvedBy` is on the run log (`.anApprovalIsRecordedWithItsApprover`).
+
+**Limit.** AF4J does not authenticate the approver: the name passed to `approvedBy` is recorded as given, and establishing it belongs to the application, for example with Spring Security. Without an `ApprovalVerifier`, any caller of `resume` can approve. Resuming needs a `CheckpointStore`. The approval is a marker in the graph state, under the key `__approval.granted`: a node that writes it, or a caller that starts the run with it, opens the gate (`.aNodeThatWritesTheApprovalMarkerOpensTheGate`). A `StatePolicy` that denies writes to that key closes the first path (`.aStatePolicyKeepsANodeFromWritingTheApprovalMarker`), and a graph built with an `ApprovalVerifier` closes both (`.withAVerifierANodeCannotWriteTheApprovalMarker`, `.withAVerifierAMarkerInTheStartingContextIsIgnored`).
 
 ### G-05. An approval pauses only the branch it gates
 
@@ -89,15 +91,21 @@ The run then fails instead of running the tool: [`ToolResolutionFallbackTests`][
 
 ### G-10. A paused run survives a restart
 
-**Checked against a stand-in.** [`CheckpointResumeE2ETests`][checkpoint-tests]`.jdbcStoreSurvivesInterruptAndResume` and `.redisStoreSurvivesInterruptAndResume` pause a run, build a new graph over the same store and resume it.
+**Checked by test.** [`ProcessRestartTests`][checkpoint-tests]`.aRunPausedByOneProcessIsResumedByAnother` pauses a run in one JVM and resumes it in another, on PostgreSQL. `.aRunWhoseProcessIsKilledMidNodeIsInDoubtAndRunsAgainOnlyWhenTakenOver` kills the JVM in the middle of a node. The stores themselves run against PostgreSQL 16, MySQL 8.4 and Redis 7 in [`PostgresCheckpointStoreTests`][checkpoint-tests], `MySqlCheckpointStoreTests` and `RedisCheckpointStoreContainerTests`.
 
-**Limit.** The JDBC test runs on in-memory H2 and the Redis test on a mocked client. Neither PostgreSQL, MySQL nor a real Redis is exercised in this repository, and no test kills an actual process.
+**Limit.** These tests start the databases with Docker and are skipped where it is not available: they run in CI, not necessarily on your machine. The restart across processes is tested on PostgreSQL only. A database that crashes or fails over in the middle of a save is not tested.
 
 ### G-11. With `exclusiveResume`, one caller at a time resumes a run
 
 **Checked by test.** [`AgentGraphExclusiveResumeTests`][graph-tests]`.aSecondResumeWhileTheFirstIsRunningIsRefused`, `.ofSeveralSimultaneousResumesOneRunsTheNode`, `.aRunThatStoppedMidNodeIsInDoubtUntilTakenOver` and `.aCallerThatLostTheRunStopsBeforeTheNextNode`. Over the JDBC store, with one graph per caller as separate instances would have: [`ExclusiveResumeJdbcTests`][checkpoint-tests]`.ofSeveralInstancesResumingTheSameRunOneRunsTheNode`.
 
-**Limit.** It is off by default: without `exclusiveResume(true)`, two `resume` calls for the same paused run each run the node, and a run that stopped in the middle of a node is rerun. The claim is atomic on the in-memory store and on the JDBC store, which is tested on H2 only and needs the `revision` column. On the Redis store, and on a custom store that does not override `saveIfUnchanged`, the check and the save are two steps: two callers arriving at the same instant can both get through. A caller that lost the run finishes the node it was executing before it finds out. The API is `@Experimental`.
+**Limit.** It is off by default: without `exclusiveResume(true)`, two `resume` calls for the same paused run each run the node, and a run that stopped in the middle of a node is rerun. The claim is atomic on the three built-in stores, and tested on H2, PostgreSQL, MySQL and Redis (`.ofSeveralInstancesResumingTheSameRunOneRunsTheNode` in the test classes of G-10). The JDBC store needs the `revision` column. On a custom store that does not override `saveIfUnchanged`, the check and the save are two steps: two callers arriving at the same instant can both get through. A caller that lost the run finishes the node it was executing before it finds out. The API is `@Experimental`.
+
+### G-12. A parallel wave does not outlive the timeout of the run
+
+**Checked by test.** [`AgentGraphCancellationTests`][graph-tests]`.aBranchStillRunningAtTheDeadlineIsCancelled`, `.aCancelledBranchDoesNotStartAnotherAttempt` and `.anInterruptedCallerStopsTheWaveOnce`.
+
+**Limit.** Cancelling a branch interrupts its thread: a node that ignores the interruption, a blocking call that cannot be interrupted for instance, keeps running, and only its result is discarded. A node that runs alone stays on the thread of the caller and is not interrupted: the timeout is checked when it returns. A per-node timeout does not exist yet.
 
 ## Compatibility
 
@@ -115,12 +123,29 @@ The run then fails instead of running the tool: [`ToolResolutionFallbackTests`][
 
 ## The numbers behind this page
 
-- More than 330 automated tests in the ten published modules, run on every build.
+- More than 390 automated tests in the ten published modules, run on every build. Twenty of them start a database with Docker and are skipped where it is not available.
 - The build fails under 80% line coverage, measured per module with JaCoCo. The playground and the samples are exempt.
+
+## What the engine costs
+
+Measured with JMH on one machine (Apple M2 Max, JDK 21), no model call, average time per operation:
+
+| Operation | Time |
+|---|---|
+| Build a graph of ten nodes | 0.9 µs |
+| Run five nodes in sequence | 2.8 µs |
+| Run eight branches in parallel, with their join | 334 µs |
+| Pause on an approval, then resume (in-memory store) | 1.6 µs |
+| Encode a checkpoint of forty messages | 14 µs |
+| Decode it | 31 µs |
+| Save it on in-memory H2 | 21 µs |
+| Load it from in-memory H2 | 32 µs |
+
+A parallel wave costs more than a sequence because it starts a thread pool. To measure on your own machine: `mvn -pl agentflow4j-benchmarks -am package -DskipTests`, then `java -jar agentflow4j-benchmarks/target/benchmarks.jar`.
 
 ## What is not validated
 
-- **Performance.** There is no throughput or latency benchmark.
-- **Real datastores.** See G-10.
+- **Performance of an application.** The `agentflow4j-benchmarks` module measures what the engine and the checkpoint stores cost by themselves, with nodes that return at once: see the table below. It says nothing of the throughput of a real workflow, which the model calls dominate, and it is not run in CI: no build fails on a regression.
+- **Database failures.** See G-10.
 - **A production track record.** One real system builds on AF4J, the investigation agent of [secANTy](https://secanty.com), an application security platform. No production statistics are published.
 - **Long waits and compensation.** Durable timers, compensation and waits that span days are not provided. A workflow engine is the right tool for those.
