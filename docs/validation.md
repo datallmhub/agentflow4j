@@ -101,6 +101,12 @@ An approval can be checked and attributed: an `ApprovalVerifier` refuses it befo
 
 **Limit.** It is off by default: without `exclusiveResume(true)`, two `resume` calls for the same paused run each run the node, and a run that stopped in the middle of a node is rerun. The claim is atomic on the three built-in stores, and tested on H2, PostgreSQL, MySQL and Redis (`.ofSeveralInstancesResumingTheSameRunOneRunsTheNode` in the test classes of G-10). The JDBC store needs the `revision` column. On a custom store that does not override `saveIfUnchanged`, the check and the save are two steps: two callers arriving at the same instant can both get through. A caller that lost the run finishes the node it was executing before it finds out. The API is `@Experimental`.
 
+### G-13. A tool held for approval does not run until it is approved
+
+**Checked by test.** [`ToolApprovalTests`][squad-tests]`.aToolHeldForApprovalDoesNotRunAndEndsTheTurnWithAnInterrupt`, `.aGraphPausesOnTheToolAndResumesOnceItIsApproved`, `.aVerifierCanRefuseTheApprovalOfATool` and `.aStreamEndsWithTheSameInterrupt`.
+
+**Limit.** It applies to a `ToolPolicy` that returns `requireApproval`, and to tools registered on the `ExecutorAgent`: see the limit of G-01. The approval is given for a tool name and lasts for the rest of the run, not for one call. On resume the node runs again from the start: a tool that already ran in the same turn runs a second time. The tests drive Spring AI's tool-calling manager with a scripted model, not a provider. The API is `@Experimental`.
+
 ### G-12. A parallel wave does not outlive the timeout of the run
 
 **Checked by test.** [`AgentGraphCancellationTests`][graph-tests]`.aBranchStillRunningAtTheDeadlineIsCancelled`, `.aCancelledBranchDoesNotStartAnotherAttempt` and `.anInterruptedCallerStopsTheWaveOnce`.
