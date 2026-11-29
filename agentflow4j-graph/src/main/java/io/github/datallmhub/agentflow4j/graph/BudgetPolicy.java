@@ -31,6 +31,26 @@ public interface BudgetPolicy {
     Decision check(String nodeName, AgentContext context);
 
     /**
+     * The question of {@link #check}, asked by the graph just before an
+     * attempt. When the answer is allow, the estimate is set aside until
+     * {@link #record} or {@link #release} settles it, so that two branches
+     * running in parallel cannot both spend the same remaining budget.
+     *
+     * <p>The default delegates to {@link #check} and sets nothing aside, which
+     * keeps implementations written before this method working unchanged.
+     */
+    default Decision reserve(String nodeName, AgentContext context) {
+        return check(nodeName, context);
+    }
+
+    /**
+     * Gives back the estimate {@link #reserve} set aside for {@code nodeName}
+     * when the attempt failed and there is nothing to {@link #record}.
+     */
+    default void release(String nodeName) {
+    }
+
+    /**
      * Accumulates the actual cost of a completed call against the running
      * counters used by future {@link #check} calls. Idempotent if called
      * with zero cost.

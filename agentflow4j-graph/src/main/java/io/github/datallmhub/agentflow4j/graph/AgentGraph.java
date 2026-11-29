@@ -726,6 +726,7 @@ public final class AgentGraph implements Agent {
                 budgetPolicy.record(node.name(), result);
                 break;
             }
+            budgetPolicy.release(node.name());
             AgentError err = result.error();
             if (err == null || err.cause() == null) {
                 break;
@@ -815,6 +816,7 @@ public final class AgentGraph implements Agent {
                 budgetPolicy.record(node.name(), result);
                 break;
             }
+            budgetPolicy.release(node.name());
             AgentError err = result.error();
             if (err == null || err.cause() == null) {
                 break;
@@ -914,7 +916,7 @@ public final class AgentGraph implements Agent {
 
     /**
      * Asks the {@link BudgetPolicy} whether the upcoming attempt fits in the
-     * configured budget. Returns {@code null} when the call is allowed,
+     * configured budget, and has it set the estimate aside when it does. Returns {@code null} when the call is allowed,
      * otherwise an interrupted {@link AgentResult} carrying an
      * {@link InterruptRequest} that the caller can resume from.
      */
@@ -923,7 +925,7 @@ public final class AgentGraph implements Agent {
         if (budgetPolicy == BudgetPolicy.NOOP) {
             return null;
         }
-        BudgetPolicy.Decision decision = budgetPolicy.check(nodeName, context);
+        BudgetPolicy.Decision decision = budgetPolicy.reserve(nodeName, context);
         if (decision.allowed()) {
             return null;
         }
