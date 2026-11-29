@@ -74,4 +74,30 @@ class ToolPolicyTests {
             // OK
         }
     }
+
+    @Test
+    void aRequestForApprovalIsNeitherAllowedNorADenial() {
+        ToolPolicy.Decision decision = ToolPolicy.requireApprovalFor("refund_order")
+                .check("refund_order", java.util.Map.of());
+
+        assertThat(decision.allowed()).isFalse();
+        assertThat(decision.requiresApproval()).isTrue();
+        assertThat(decision.denied()).isTrue();
+        assertThat(ToolPolicy.requireApprovalFor("refund_order").check("lookup_order", java.util.Map.of()).allowed())
+                .isTrue();
+        assertThat(ToolPolicy.Decision.deny("no").requiresApproval()).isFalse();
+    }
+
+    @Test
+    void aDenialWinsOverARequestForApprovalWhateverTheOrder() {
+        ToolPolicy approval = ToolPolicy.requireApprovalFor("refund_order");
+        ToolPolicy denial = ToolPolicy.denyList("refund_order");
+
+        assertThat(approval.and(denial).check("refund_order", java.util.Map.of()).requiresApproval()).isFalse();
+        assertThat(denial.and(approval).check("refund_order", java.util.Map.of()).requiresApproval()).isFalse();
+        assertThat(approval.and(ToolPolicy.ALLOW_ALL).check("refund_order", java.util.Map.of()).requiresApproval())
+                .isTrue();
+        assertThat(ToolPolicy.ALLOW_ALL.and(approval).check("refund_order", java.util.Map.of()).requiresApproval())
+                .isTrue();
+    }
 }

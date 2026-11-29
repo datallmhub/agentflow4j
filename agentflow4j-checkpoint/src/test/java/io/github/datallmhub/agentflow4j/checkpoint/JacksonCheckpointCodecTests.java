@@ -163,4 +163,18 @@ class JacksonCheckpointCodecTests {
 
         assertThat(decoded.context().get(ApprovalGate.APPROVED_KEY)).containsExactly("payment.transfer");
     }
+
+    @Test
+    void approvedToolsSurviveRoundTripWithoutExplicitRegistration() {
+        JacksonCheckpointCodec codec = new JacksonCheckpointCodec(new StateTypeRegistry());
+        AgentContext ctx = AgentContext.of("go")
+                .with(io.github.datallmhub.agentflow4j.graph.ToolPolicy.APPROVED_TOOLS_KEY, java.util.Set.of("refund_order"))
+                .with(ApprovalGate.APPROVED_KEY, java.util.Set.of("payment.transfer"));
+
+        Checkpoint decoded = codec.decode(codec.encode(new Checkpoint("run-1", "refund", ctx, 1, null)));
+
+        assertThat(decoded.context().get(io.github.datallmhub.agentflow4j.graph.ToolPolicy.APPROVED_TOOLS_KEY))
+                .containsExactly("refund_order");
+        assertThat(decoded.context().get(ApprovalGate.APPROVED_KEY)).containsExactly("payment.transfer");
+    }
 }

@@ -26,24 +26,26 @@ import org.springframework.ai.chat.messages.Message;
  * @param takeOver      resume a run that was executing at its last checkpoint,
  *                      see {@link #takingOver()}
  * @param approver      who gives the approvals, see {@link #approvedBy(String)}
+ * @param approvedTools tools approved for the run, see {@link #ofToolApproval(String)}
  */
 public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
                             Map<String, String> rejectedNodes, Set<String> invalidatedNodes,
-                            boolean takeOver, @Nullable String approver) {
+                            boolean takeOver, @Nullable String approver, Set<String> approvedTools) {
 
     private static final ResumeOptions NONE =
-            new ResumeOptions(Set.of(), List.of(), Map.of(), Set.of(), false, null);
+            new ResumeOptions(Set.of(), List.of(), Map.of(), Set.of(), false, null, Set.of());
 
     public ResumeOptions {
         approvedNodes = Set.copyOf(Objects.requireNonNull(approvedNodes, "approvedNodes"));
         messages = List.copyOf(Objects.requireNonNull(messages, "messages"));
         rejectedNodes = Map.copyOf(rejectedNodes == null ? Map.of() : rejectedNodes);
         invalidatedNodes = Set.copyOf(invalidatedNodes == null ? Set.of() : invalidatedNodes);
+        approvedTools = Set.copyOf(approvedTools == null ? Set.of() : approvedTools);
     }
 
     public ResumeOptions(Set<String> approvedNodes, List<Message> messages,
                          Map<String, String> rejectedNodes, Set<String> invalidatedNodes) {
-        this(approvedNodes, messages, rejectedNodes, invalidatedNodes, false, null);
+        this(approvedNodes, messages, rejectedNodes, invalidatedNodes, false, null, Set.of());
     }
 
     /**
@@ -55,7 +57,25 @@ public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
     @io.github.datallmhub.agentflow4j.core.Experimental
     public ResumeOptions approvedBy(String approver) {
         return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidatedNodes, takeOver,
-                Objects.requireNonNull(approver, "approver"));
+                Objects.requireNonNull(approver, "approver"), approvedTools);
+    }
+
+    /**
+     * Approves a tool that a {@link ToolPolicy} held back with
+     * {@link ToolPolicy.Decision#requireApproval(String)}. The approval lasts
+     * for the rest of the run: later calls of that tool do not pause it again.
+     */
+    @io.github.datallmhub.agentflow4j.core.Experimental
+    public static ResumeOptions ofToolApproval(String tool) {
+        return NONE.withToolApproval(tool);
+    }
+
+    @io.github.datallmhub.agentflow4j.core.Experimental
+    public ResumeOptions withToolApproval(String tool) {
+        Set<String> tools = new LinkedHashSet<>(approvedTools);
+        tools.add(Objects.requireNonNull(tool, "tool"));
+        return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidatedNodes, takeOver,
+                approver, tools);
     }
 
     public ResumeOptions(Set<String> approvedNodes, List<Message> messages) {
@@ -71,7 +91,7 @@ public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
      */
     @io.github.datallmhub.agentflow4j.core.Experimental
     public ResumeOptions takingOver() {
-        return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidatedNodes, true, approver);
+        return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidatedNodes, true, approver, approvedTools);
     }
 
     /** Rejects a gated node: the run continues at the target declared by
@@ -83,14 +103,14 @@ public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
     public ResumeOptions withRejection(String node, String reason) {
         Map<String, String> rejections = new LinkedHashMap<>(rejectedNodes);
         rejections.put(Objects.requireNonNull(node, "node"), Objects.requireNonNull(reason, "reason"));
-        return new ResumeOptions(approvedNodes, messages, rejections, invalidatedNodes, takeOver, approver);
+        return new ResumeOptions(approvedNodes, messages, rejections, invalidatedNodes, takeOver, approver, approvedTools);
     }
 
     /** Forces a node that already ran to run again on this resume. */
     public ResumeOptions withInvalidated(String node) {
         Set<String> invalidated = new LinkedHashSet<>(invalidatedNodes);
         invalidated.add(Objects.requireNonNull(node, "node"));
-        return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidated, takeOver, approver);
+        return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidated, takeOver, approver, approvedTools);
     }
 
     public static ResumeOptions none() {
@@ -108,12 +128,12 @@ public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
     public ResumeOptions withApproval(String node) {
         Set<String> nodes = new LinkedHashSet<>(approvedNodes);
         nodes.add(Objects.requireNonNull(node, "node"));
-        return new ResumeOptions(nodes, messages, rejectedNodes, invalidatedNodes, takeOver, approver);
+        return new ResumeOptions(nodes, messages, rejectedNodes, invalidatedNodes, takeOver, approver, approvedTools);
     }
 
     public ResumeOptions withMessages(Message... additional) {
         List<Message> all = new ArrayList<>(messages);
         all.addAll(List.of(additional));
-        return new ResumeOptions(approvedNodes, all, rejectedNodes, invalidatedNodes, takeOver, approver);
+        return new ResumeOptions(approvedNodes, all, rejectedNodes, invalidatedNodes, takeOver, approver, approvedTools);
     }
 }

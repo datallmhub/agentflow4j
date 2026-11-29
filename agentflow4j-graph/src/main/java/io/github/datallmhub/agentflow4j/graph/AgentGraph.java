@@ -154,10 +154,13 @@ public final class AgentGraph implements Agent {
      * alone: a marker the caller put in the starting context is dropped.
      */
     private AgentContext withoutUnverifiedApprovals(AgentContext context) {
-        if (approvalVerifier == null || !context.state().contains(ApprovalGate.APPROVED_KEY)) {
+        if (approvalVerifier == null || (!context.state().contains(ApprovalGate.APPROVED_KEY)
+                && !context.state().contains(ToolPolicy.APPROVED_TOOLS_KEY))) {
             return context;
         }
-        return context.withState(context.state().remove(ApprovalGate.APPROVED_KEY));
+        return context.withState(context.state()
+                .remove(ApprovalGate.APPROVED_KEY)
+                .remove(ToolPolicy.APPROVED_TOOLS_KEY));
     }
 
     @Override
@@ -205,6 +208,13 @@ public final class AgentGraph implements Agent {
             }
             grants.add(grant);
         }
+        for (String tool : options.approvedTools()) {
+            ApprovalGrant grant = ApprovalGrant.ofTool(runId, tool, options.approver());
+            if (approvalVerifier != null) {
+                approvalVerifier.verify(grant);
+            }
+            grants.add(grant);
+        }
         if (exclusiveResume) {
             // Written before anything executes: it marks the run as executing
             // and moves its revision, so a second caller cannot get through.
@@ -214,11 +224,26 @@ public final class AgentGraph implements Agent {
         }
         RunRecorder recorder = recorderFor(runId);
         for (ApprovalGrant grant : grants) {
-            log.info("graph.approval.granted: graph={} node={}", name, grant.nodeName());
-            recorder.approvalGranted(grant.nodeName(), grant.approver());
+            if (grant.isForTool()) {
+                log.info("graph.approval.granted: graph={} tool={}", name, grant.toolName());
+                recorder.toolApprovalGranted(grant.toolName(), grant.approver());
+            }
+            else {
+                log.info("graph.approval.granted: graph={} node={}", name, grant.nodeName());
+                recorder.approvalGranted(grant.nodeName(), grant.approver());
+            }
             dispatcher.notifyApprovalGranted(grant);
         }
         AgentContext context = cp.context();
+        if (!options.approvedTools().isEmpty()) {
+            Set<String> tools = new java.util.LinkedHashSet<>();
+            Set<String> already = context.get(ToolPolicy.APPROVED_TOOLS_KEY);
+            if (already != null) {
+                tools.addAll(already);
+            }
+            tools.addAll(options.approvedTools());
+            context = context.with(ToolPolicy.APPROVED_TOOLS_KEY, java.util.Collections.unmodifiableSet(tools));
+        }
         if (!options.approvedNodes().isEmpty()) {
             java.util.Set<String> existing = context.get(ApprovalGate.APPROVED_KEY);
             java.util.Set<String> merged = new java.util.LinkedHashSet<>();
@@ -420,6 +445,7 @@ public final class AgentGraph implements Agent {
                         recorder.budgetExceeded(attempt.node, reason);
                         dispatcher.notifyBudgetExceeded(attempt.node, attempt.result.interrupt());
                     }
+                    reportToolApprovalRequired(attempt.node, attempt.result.interrupt(), recorder);
                     if (pendingInterrupt == null) {
                         pendingInterrupt = attempt.result;
                     }
@@ -767,6 +793,7 @@ public final class AgentGraph implements Agent {
                             recorder.budgetExceeded(currentNode, reason);
                             dispatcher.notifyBudgetExceeded(currentNode, outcome.result().interrupt());
                         }
+                        reportToolApprovalRequired(currentNode, outcome.result().interrupt(), recorder);
                         if (runId != null && store != null) {
                             checkpoints.save(store, new Checkpoint(runId, currentNode, context,
                                     iterations - 1, outcome.result().interrupt()).withRevision(revision));
@@ -848,14 +875,19 @@ public final class AgentGraph implements Agent {
         if (outcome.result().hasError()) {
             return outcome;
         }
-        if (approvalVerifier != null && outcome.result().stateUpdates().containsKey(ApprovalGate.APPROVED_KEY)) {
-            String reason = "an approval is given through resume, not written by a node";
-            log.warn("graph.state.deny: graph={} node={} key={} reason={}",
-                    name, nodeName, ApprovalGate.APPROVED_KEY.name(), reason);
-            return new NodeOutcome(
-                    AgentResult.failed(AgentError.of(nodeName, new StatePolicyViolation(ApprovalGate.APPROVED_KEY,
-                            outcome.result().stateUpdates().get(ApprovalGate.APPROVED_KEY), reason))),
-                    outcome.durationNanos());
+        if (approvalVerifier != null) {
+            for (io.github.datallmhub.agentflow4j.core.StateKey<?> marker
+                    : List.of(ApprovalGate.APPROVED_KEY, ToolPolicy.APPROVED_TOOLS_KEY)) {
+                if (outcome.result().stateUpdates().containsKey(marker)) {
+                    String reason = "an approval is given through resume, not written by a node";
+                    log.warn("graph.state.deny: graph={} node={} key={} reason={}",
+                            name, nodeName, marker.name(), reason);
+                    return new NodeOutcome(
+                            AgentResult.failed(AgentError.of(nodeName, new StatePolicyViolation(marker,
+                                    outcome.result().stateUpdates().get(marker), reason))),
+                            outcome.durationNanos());
+                }
+            }
         }
         if (statePolicy == StatePolicy.ALLOW_ALL) {
             return outcome;
@@ -876,6 +908,17 @@ public final class AgentGraph implements Agent {
             }
         }
         return outcome;
+    }
+
+    /** A tool held back by a {@link ToolPolicy} is reported like a node held back by a gate. */
+    private void reportToolApprovalRequired(String node, InterruptRequest interrupt, RunRecorder recorder) {
+        if (!(interrupt.payload() instanceof ToolApprovalRequest request)) {
+            return;
+        }
+        String reason = "tool '" + request.toolName() + "' requires approval: " + request.reason();
+        log.info("graph.approval.required: graph={} node={} tool={}", name, node, request.toolName());
+        recorder.approvalRequired(node, reason);
+        dispatcher.notifyApprovalRequired(new ApprovalRequest(node, reason));
     }
 
     /** Another caller took this run over: stop here instead of advancing it a second time. */

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -12,7 +13,11 @@ import io.github.datallmhub.agentflow4j.core.AgentContext;
 import io.github.datallmhub.agentflow4j.core.AgentEvent;
 import io.github.datallmhub.agentflow4j.core.AgentResult;
 import io.github.datallmhub.agentflow4j.core.AgentUsage;
+import io.github.datallmhub.agentflow4j.core.InterruptRequest;
 import io.github.datallmhub.agentflow4j.core.StateKey;
+import io.github.datallmhub.agentflow4j.core.ToolCallRecord;
+import io.github.datallmhub.agentflow4j.graph.ToolApprovalRequest;
+import io.github.datallmhub.agentflow4j.graph.ToolApprovalRequiredException;
 import io.github.datallmhub.agentflow4j.graph.ToolPolicy;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.DefaultChatClient;
@@ -90,9 +95,31 @@ public final class ExecutorAgent implements Agent {
             }
             return rb.build();
         } catch (Throwable t) {
+            ToolApprovalRequiredException held = ToolApprovalRequiredException.findIn(t);
+            if (held != null) {
+                log.info("executor.tool.approval.required: executor={} tool={}", name, held.request().toolName());
+                return pausedFor(held, collector);
+            }
             log.error("executor.failure: executor={}", name, t);
             throw t;
         }
+    }
+
+    /**
+     * The policy holds a tool back until a human approves it: the turn ends
+     * here and the run pauses, with what the tool was about to do as payload.
+     */
+    private AgentResult pausedFor(ToolApprovalRequiredException held, ToolCallCollector collector) {
+        ToolApprovalRequest asked = held.request();
+        // What is shown to the approver goes through the redactor, like the record of the call.
+        Map<String, Object> shown = toolCallRedactor.redact(
+                new ToolCallRecord(0, asked.toolName(), asked.arguments(), null, null, 0L)).arguments();
+        return AgentResult.builder()
+                .toolCalls(collector.snapshot())
+                .completed(false)
+                .interrupt(new InterruptRequest(ToolApprovalRequest.interruptReason(asked.toolName()),
+                        new ToolApprovalRequest(asked.toolName(), shown, asked.reason())))
+                .build();
     }
 
     private Map<StateKey<?>, Object> stateUpdateFor(Object entity) {
@@ -121,6 +148,7 @@ public final class ExecutorAgent implements Agent {
     public Flux<AgentEvent> executeStream(AgentContext context) {
         StringBuilder buffer = new StringBuilder();
         AtomicReference<AgentUsage> usage = new AtomicReference<>();
+        AtomicReference<ToolApprovalRequiredException> held = new AtomicReference<>();
         Sinks.Many<AgentEvent> toolEvents = Sinks.many().multicast().onBackpressureBuffer();
         ToolCallCollector collector = new ToolCallCollector(evt -> toolEvents.tryEmitNext(evt));
         Flux<AgentEvent> tokens = buildSpec(context, collector).stream()
@@ -139,14 +167,24 @@ public final class ExecutorAgent implements Agent {
                         sink.next(AgentEvent.token(text));
                     }
                 })
+                .onErrorResume(failure -> {
+                    ToolApprovalRequiredException approval = ToolApprovalRequiredException.findIn(failure);
+                    if (approval == null) {
+                        return Flux.error(failure);
+                    }
+                    held.set(approval);
+                    return Flux.empty();
+                })
                 .doOnTerminate(toolEvents::tryEmitComplete);
         Mono<AgentEvent> completion = Mono.fromSupplier(() -> AgentEvent.completed(
-                AgentResult.builder()
-                        .text(buffer.toString())
-                        .toolCalls(collector.snapshot())
-                        .completed(true)
-                        .usage(usage.get())
-                        .build()));
+                held.get() != null
+                        ? pausedFor(held.get(), collector)
+                        : AgentResult.builder()
+                                .text(buffer.toString())
+                                .toolCalls(collector.snapshot())
+                                .completed(true)
+                                .usage(usage.get())
+                                .build()));
         return Flux.merge(tokens, toolEvents.asFlux()).concatWith(completion);
     }
 
@@ -160,12 +198,14 @@ public final class ExecutorAgent implements Agent {
             spec = spec.messages(ensureSafeMessageOrder(context.messages()));
         }
         List<ToolCallback> resolved = resolveTools();
+        Set<String> approved = context.get(ToolPolicy.APPROVED_TOOLS_KEY);
+        Set<String> approvedTools = approved == null ? Set.of() : approved;
         if (!resolved.isEmpty()) {
             ToolCallback[] wrapped = new ToolCallback[resolved.size()];
             for (int i = 0; i < resolved.size(); i++) {
                 ToolCallback tool = resolved.get(i);
                 if (toolPolicy != ToolPolicy.ALLOW_ALL) {
-                    tool = new PolicyToolCallback(tool, toolPolicy);
+                    tool = new PolicyToolCallback(tool, toolPolicy, approvedTools);
                 }
                 wrapped[i] = new RecordingToolCallback(tool, collector, toolCallRedactor);
             }
