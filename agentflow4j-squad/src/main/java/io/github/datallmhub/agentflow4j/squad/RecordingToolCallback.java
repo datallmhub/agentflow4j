@@ -16,10 +16,16 @@ final class RecordingToolCallback implements ToolCallback {
 
     private final ToolCallback delegate;
     private final ToolCallCollector collector;
+    private final ToolCallRedactor redactor;
 
     RecordingToolCallback(ToolCallback delegate, ToolCallCollector collector) {
+        this(delegate, collector, ToolCallRedactor.NONE);
+    }
+
+    RecordingToolCallback(ToolCallback delegate, ToolCallCollector collector, ToolCallRedactor redactor) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.collector = Objects.requireNonNull(collector, "collector");
+        this.redactor = Objects.requireNonNull(redactor, "redactor");
     }
 
     @Override
@@ -47,18 +53,22 @@ final class RecordingToolCallback implements ToolCallback {
         String raw = toolInput == null ? "" : toolInput;
         Map<String, Object> arguments = parseArgs(raw);
         int sequence = collector.nextSequence();
-        collector.onStart(name, arguments);
+        // The tool gets its real input below; only what is recorded goes through the redactor.
+        collector.onStart(name, redactor.redact(
+                new ToolCallRecord(sequence, name, arguments, null, null, 0L)).arguments());
         long start = System.nanoTime();
         try {
             String result = toolContext == null
                     ? delegate.call(raw)
                     : delegate.call(raw, toolContext);
             long durationMs = elapsedMs(start);
-            collector.onEnd(ToolCallRecord.success(sequence, name, arguments, result, durationMs));
+            collector.onEnd(redactor.redact(
+                    ToolCallRecord.success(sequence, name, arguments, result, durationMs)));
             return result;
         } catch (RuntimeException ex) {
             long durationMs = elapsedMs(start);
-            collector.onEnd(ToolCallRecord.failure(sequence, name, arguments, describe(unwrap(ex)), durationMs));
+            collector.onEnd(redactor.redact(
+                    ToolCallRecord.failure(sequence, name, arguments, describe(unwrap(ex)), durationMs)));
             throw ex;
         }
     }

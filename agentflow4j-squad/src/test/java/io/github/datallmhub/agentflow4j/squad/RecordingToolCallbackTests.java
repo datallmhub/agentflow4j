@@ -99,6 +99,56 @@ class RecordingToolCallbackTests {
     }
 
     @Test
+    void aRedactorMasksWhatIsRecordedButNotWhatTheToolReceives() {
+        List<AgentEvent> events = new ArrayList<>();
+        ToolCallCollector collector = new ToolCallCollector(events::add);
+        List<String> received = new ArrayList<>();
+        ToolCallback tool = new ToolCallback() {
+            @Override public ToolDefinition getToolDefinition() {
+                return ToolDefinition.builder().name("pay").description("pay").inputSchema("{}").build();
+            }
+            @Override public String call(String toolInput) {
+                received.add(toolInput);
+                return "paid from FR76 3000 6000 0112 3456 7890 189";
+            }
+        };
+        ToolCallRedactor redactor = ToolCallRedactor.maskingArguments("token", "iban")
+                .and(ToolCallRedactor.truncatingResult(9));
+        String input = "{\"orderId\":\"42\",\"apiToken\":\"s3cr3t\","
+                + "\"account\":{\"IBAN\":\"FR76\",\"owner\":\"x\"},\"lines\":[{\"token\":\"t\"}]}";
+
+        String out = new RecordingToolCallback(tool, collector, redactor).call(input);
+
+        assertThat(received).containsExactly(input);
+        assertThat(out).isEqualTo("paid from FR76 3000 6000 0112 3456 7890 189");
+        ToolCallRecord rec = collector.snapshot().get(0);
+        assertThat(rec.arguments()).containsEntry("orderId", "42").containsEntry("apiToken", "***");
+        assertThat(rec.arguments().get("account")).isEqualTo(java.util.Map.of("IBAN", "***", "owner", "x"));
+        assertThat(rec.arguments().get("lines")).isEqualTo(List.of(java.util.Map.of("token", "***")));
+        assertThat(rec.result()).startsWith("paid from").doesNotContain("FR76");
+        assertThat(events.get(0)).isInstanceOfSatisfying(AgentEvent.ToolCallStart.class,
+                start -> assertThat(start.arguments()).containsEntry("apiToken", "***"));
+    }
+
+    @Test
+    void aRedactorAlsoCutsTheErrorOfAFailedCall() {
+        ToolCallCollector collector = new ToolCallCollector();
+        ToolCallback tool = new ToolCallback() {
+            @Override public ToolDefinition getToolDefinition() {
+                return ToolDefinition.builder().name("flaky").description("fails").inputSchema("{}").build();
+            }
+            @Override public String call(String toolInput) {
+                throw new IllegalStateException("rejected for card 4111 1111 1111 1111");
+            }
+        };
+
+        assertThatThrownBy(() -> new RecordingToolCallback(tool, collector, ToolCallRedactor.truncatingResult(21))
+                .call("{}")).isInstanceOf(IllegalStateException.class);
+
+        assertThat(collector.snapshot().get(0).error()).startsWith("IllegalStateException").doesNotContain("4111");
+    }
+
+    @Test
     void sequenceNumbersIncrementAcrossCalls() {
         ToolCallCollector collector = new ToolCallCollector();
         RecordingToolCallback wrapped = new RecordingToolCallback(stubTool("ping", "\"pong\""), collector);

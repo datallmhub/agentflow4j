@@ -37,6 +37,7 @@ public final class ExecutorAgent implements Agent {
     private final ToolPolicy toolPolicy;
     @Nullable private final StateKey<?> outputKey;
     private final boolean rejectUngovernedTools;
+    private final ToolCallRedactor toolCallRedactor;
     private final AtomicBoolean ungovernedToolsReported = new AtomicBoolean();
 
     private ExecutorAgent(Builder b) {
@@ -48,6 +49,7 @@ public final class ExecutorAgent implements Agent {
         this.toolPolicy = b.toolPolicy;
         this.outputKey = b.outputKey;
         this.rejectUngovernedTools = b.rejectUngovernedTools;
+        this.toolCallRedactor = b.toolCallRedactor;
     }
 
     public static Builder builder() {
@@ -165,7 +167,7 @@ public final class ExecutorAgent implements Agent {
                 if (toolPolicy != ToolPolicy.ALLOW_ALL) {
                     tool = new PolicyToolCallback(tool, toolPolicy);
                 }
-                wrapped[i] = new RecordingToolCallback(tool, collector);
+                wrapped[i] = new RecordingToolCallback(tool, collector, toolCallRedactor);
             }
             spec = spec.toolCallbacks(wrapped);
         }
@@ -268,6 +270,7 @@ public final class ExecutorAgent implements Agent {
         private ToolPolicy toolPolicy = ToolPolicy.ALLOW_ALL;
         @Nullable private StateKey<?> outputKey;
         private boolean rejectUngovernedTools;
+        private ToolCallRedactor toolCallRedactor = ToolCallRedactor.NONE;
 
         public Builder name(String name) {
             this.name = Objects.requireNonNull(name, "name");
@@ -335,6 +338,17 @@ public final class ExecutorAgent implements Agent {
         @io.github.datallmhub.agentflow4j.core.Experimental
         public Builder rejectUngovernedTools(boolean reject) {
             this.rejectUngovernedTools = reject;
+            return this;
+        }
+
+        /**
+         * Rewrites what is recorded of each tool call, to keep a secret or a
+         * personal detail out of results, listeners and stream events: see
+         * {@link ToolCallRedactor}. Nothing is masked by default.
+         */
+        @io.github.datallmhub.agentflow4j.core.Experimental
+        public Builder toolCallRedactor(ToolCallRedactor redactor) {
+            this.toolCallRedactor = Objects.requireNonNull(redactor, "redactor");
             return this;
         }
 
