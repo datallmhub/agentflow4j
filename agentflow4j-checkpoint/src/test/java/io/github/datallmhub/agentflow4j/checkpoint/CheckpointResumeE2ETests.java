@@ -200,6 +200,23 @@ class CheckpointResumeE2ETests {
 
         when(valueOps.get(any())).thenAnswer(inv -> kv.get(inv.getArgument(0).toString()));
 
+        // What the store's script does on a real server: replace the value only at the expected revision.
+        when(ops.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                org.mockito.ArgumentMatchers.<String>anyList(), any(Object[].class))).thenAnswer(inv -> {
+            String key = inv.<java.util.List<String>>getArgument(1).get(0);
+            long expected = Long.parseLong(inv.getArgument(2).toString());
+            String current = kv.get(key);
+            if (current == null) {
+                return 0L;
+            }
+            java.util.regex.Matcher revision = java.util.regex.Pattern.compile("\"revision\":(\\d+)").matcher(current);
+            if ((revision.find() ? Long.parseLong(revision.group(1)) : 0L) != expected) {
+                return 0L;
+            }
+            kv.put(key, inv.getArgument(3).toString());
+            return 1L;
+        });
+
         when(ops.delete(anyString())).thenAnswer(inv ->
                 kv.remove(inv.<String>getArgument(0)) != null);
 

@@ -21,7 +21,8 @@ public interface CheckpointStore {
      *
      * <p>The default compares and then saves in two steps, which is not
      * atomic: two callers arriving at the same instant can both get through.
-     * {@link InMemoryCheckpointStore} and the JDBC store do it atomically.
+     * {@link InMemoryCheckpointStore}, the JDBC store and the Redis store do
+     * it atomically.
      * Either way the store has to keep {@link Checkpoint#revision()}: one
      * that drops it makes every later conditional save a conflict.
      *
