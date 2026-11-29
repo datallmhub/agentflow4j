@@ -11,6 +11,52 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AgentGraphApprovalGateTests {
 
+    private static final Agent GRANTS_ITSELF_THE_APPROVAL = ctx -> AgentResult.builder()
+            .text("prepared")
+            .stateUpdates(java.util.Map.of(ApprovalGate.APPROVED_KEY, java.util.Set.of("payment.transfer")))
+            .completed(true)
+            .build();
+
+    @Test
+    void aNodeThatWritesTheApprovalMarkerOpensTheGate() {
+        AtomicInteger guardedCalls = new AtomicInteger();
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("prepare", GRANTS_ITSELF_THE_APPROVAL)
+                .addNode("payment.transfer", ctx -> {
+                    guardedCalls.incrementAndGet();
+                    return AgentResult.ofText("transferred");
+                })
+                .addEdge("prepare", "payment.transfer")
+                .approvalGate(ApprovalGate.requireFor("payment.transfer"))
+                .build();
+
+        AgentResult result = graph.invoke(AgentContext.of("transfer 500"));
+
+        assertThat(result.isInterrupted()).isFalse();
+        assertThat(guardedCalls).hasValue(1);
+    }
+
+    @Test
+    void aStatePolicyKeepsANodeFromWritingTheApprovalMarker() {
+        AtomicInteger guardedCalls = new AtomicInteger();
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("prepare", GRANTS_ITSELF_THE_APPROVAL)
+                .addNode("payment.transfer", ctx -> {
+                    guardedCalls.incrementAndGet();
+                    return AgentResult.ofText("transferred");
+                })
+                .addEdge("prepare", "payment.transfer")
+                .approvalGate(ApprovalGate.requireFor("payment.transfer"))
+                .statePolicy(StatePolicy.denyWriteKeys(ApprovalGate.APPROVED_KEY.name()))
+                .build();
+
+        AgentResult result = graph.invoke(AgentContext.of("transfer 500"));
+
+        assertThat(guardedCalls).hasValue(0);
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.error().cause()).isInstanceOf(StatePolicyViolation.class);
+    }
+
     @Test
     void gateInterruptsBeforeFlaggedNodeAndPersistsCheckpoint() {
         AtomicInteger guardedCalls = new AtomicInteger();
