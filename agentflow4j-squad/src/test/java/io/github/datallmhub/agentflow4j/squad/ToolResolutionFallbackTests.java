@@ -47,6 +47,41 @@ class ToolResolutionFallbackTests {
                 .hasMessageContaining("refund_order");
     }
 
+    @Test
+    void toolsDeclaredOnTheChatClientAreRefusedWhenTheAgentAsksForIt() {
+        ChatClient withItsOwnTool = ChatClient.builder(new ModelAskingFor("lookup_order", KNOWS_NOTHING))
+                .defaultToolCallbacks(tool("refund_order"))
+                .build();
+        ExecutorAgent agent = ExecutorAgent.builder()
+                .name("support")
+                .chatClient(withItsOwnTool)
+                .tools(tool("lookup_order"))
+                .toolPolicy(ToolPolicy.allowList("lookup_order"))
+                .rejectUngovernedTools(true)
+                .build();
+
+        assertThatThrownBy(() -> agent.execute(AgentContext.of("refund order 42")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("refund_order")
+                .hasMessageContaining("support");
+    }
+
+    @Test
+    void toolsDeclaredOnTheChatClientStillRunByDefault() {
+        ChatClient withItsOwnTool = ChatClient.builder(new ModelAskingFor("refund_order", KNOWS_NOTHING))
+                .defaultToolCallbacks(tool("refund_order"))
+                .build();
+        ExecutorAgent agent = ExecutorAgent.builder()
+                .chatClient(withItsOwnTool)
+                .tools(tool("lookup_order"))
+                .toolPolicy(ToolPolicy.allowList("lookup_order"))
+                .build();
+
+        // The limit of G-01: the policy never sees "refund_order", and the record does not either.
+        org.assertj.core.api.Assertions.assertThat(agent.execute(AgentContext.of("refund order 42")).toolCalls())
+                .isEmpty();
+    }
+
     private static ToolCallback tool(String name) {
         return new ToolCallback() {
             @Override

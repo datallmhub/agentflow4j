@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.datallmhub.agentflow4j.core.Agent;
@@ -14,6 +15,7 @@ import io.github.datallmhub.agentflow4j.core.AgentUsage;
 import io.github.datallmhub.agentflow4j.core.StateKey;
 import io.github.datallmhub.agentflow4j.graph.ToolPolicy;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.DefaultChatClient;
 import org.springframework.ai.chat.client.ResponseEntity;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -34,6 +36,8 @@ public final class ExecutorAgent implements Agent {
     private final List<ToolCallbackProvider> toolProviders;
     private final ToolPolicy toolPolicy;
     @Nullable private final StateKey<?> outputKey;
+    private final boolean rejectUngovernedTools;
+    private final AtomicBoolean ungovernedToolsReported = new AtomicBoolean();
 
     private ExecutorAgent(Builder b) {
         this.name = b.name;
@@ -43,6 +47,7 @@ public final class ExecutorAgent implements Agent {
         this.toolProviders = List.copyOf(b.toolProviders);
         this.toolPolicy = b.toolPolicy;
         this.outputKey = b.outputKey;
+        this.rejectUngovernedTools = b.rejectUngovernedTools;
     }
 
     public static Builder builder() {
@@ -145,6 +150,7 @@ public final class ExecutorAgent implements Agent {
 
     private ChatClient.ChatClientRequestSpec buildSpec(AgentContext context, ToolCallCollector collector) {
         ChatClient.ChatClientRequestSpec spec = chatClient.prompt();
+        checkUngovernedTools(spec);
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             spec = spec.system(systemPrompt);
         }
@@ -164,6 +170,64 @@ public final class ExecutorAgent implements Agent {
             spec = spec.toolCallbacks(wrapped);
         }
         return spec;
+    }
+
+    /**
+     * Tools the {@link ChatClient} brings by itself were never wrapped by this
+     * agent: they skip the {@link ToolPolicy} and the tool-call record. With a
+     * policy in place that is reported once, or refused when the agent was
+     * built with {@link Builder#rejectUngovernedTools(boolean)}.
+     */
+    private void checkUngovernedTools(ChatClient.ChatClientRequestSpec spec) {
+        if (!rejectUngovernedTools && toolPolicy == ToolPolicy.ALLOW_ALL) {
+            return;
+        }
+        List<String> ungoverned = toolsOfTheChatClient(spec);
+        if (ungoverned.isEmpty()) {
+            return;
+        }
+        if (rejectUngovernedTools) {
+            throw new IllegalStateException("The ChatClient of executor '" + name + "' declares tools "
+                    + ungoverned + " that skip its ToolPolicy and its tool-call record:"
+                    + " register them on the ExecutorAgent instead");
+        }
+        if (ungovernedToolsReported.compareAndSet(false, true)) {
+            log.warn("executor.tools.ungoverned: executor={} tools={} declared on the ChatClient skip the"
+                    + " ToolPolicy and the tool-call record", name, ungoverned);
+        }
+    }
+
+    /** Empty when the request is not Spring AI's own implementation, a test double for instance. */
+    private static List<String> toolsOfTheChatClient(ChatClient.ChatClientRequestSpec spec) {
+        if (!(spec instanceof DefaultChatClient.DefaultChatClientRequestSpec defaults)) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        for (ToolCallback tool : defaults.getToolCallbacks()) {
+            names.add(tool.getToolDefinition().name());
+        }
+        // Which of these two accessors exists depends on the Spring AI line.
+        for (Object toolName : listFrom(defaults, "getToolNames")) {
+            names.add(String.valueOf(toolName));
+        }
+        for (Object provider : listFrom(defaults, "getToolCallbackProviders")) {
+            if (provider instanceof ToolCallbackProvider toolProvider) {
+                for (ToolCallback tool : toolProvider.getToolCallbacks()) {
+                    names.add(tool.getToolDefinition().name());
+                }
+            }
+        }
+        return names;
+    }
+
+    private static List<?> listFrom(Object target, String accessor) {
+        try {
+            Object value = target.getClass().getMethod(accessor).invoke(target);
+            return value instanceof List<?> list ? list : List.of();
+        }
+        catch (ReflectiveOperationException absentOnThisLine) {
+            return List.of();
+        }
     }
 
     /**
@@ -203,6 +267,7 @@ public final class ExecutorAgent implements Agent {
         private final List<ToolCallbackProvider> toolProviders = new ArrayList<>();
         private ToolPolicy toolPolicy = ToolPolicy.ALLOW_ALL;
         @Nullable private StateKey<?> outputKey;
+        private boolean rejectUngovernedTools;
 
         public Builder name(String name) {
             this.name = Objects.requireNonNull(name, "name");
@@ -258,6 +323,18 @@ public final class ExecutorAgent implements Agent {
 
         public Builder toolPolicy(ToolPolicy toolPolicy) {
             this.toolPolicy = Objects.requireNonNull(toolPolicy, "toolPolicy");
+            return this;
+        }
+
+        /**
+         * Refuses to run when the {@link ChatClient} declares tools of its own,
+         * {@code defaultToolCallbacks} for instance: those skip the
+         * {@link ToolPolicy} and the tool-call record. Without this option the
+         * agent only logs a warning, and only when a policy is set.
+         */
+        @io.github.datallmhub.agentflow4j.core.Experimental
+        public Builder rejectUngovernedTools(boolean reject) {
+            this.rejectUngovernedTools = reject;
             return this;
         }
 
