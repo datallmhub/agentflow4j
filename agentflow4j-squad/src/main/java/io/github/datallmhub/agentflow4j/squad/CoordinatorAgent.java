@@ -53,6 +53,7 @@ public final class CoordinatorAgent implements Agent {
             chosen = routingStrategy.selectExecutor(context, executors.keySet());
         }
         catch (Throwable t) {
+            reactor.core.Exceptions.throwIfJvmFatal(t);
             return AgentResult.failed(AgentError.of(name, t));
         }
 
@@ -67,6 +68,7 @@ public final class CoordinatorAgent implements Agent {
             return executor.execute(context);
         }
         catch (Throwable t) {
+            reactor.core.Exceptions.throwIfJvmFatal(t);
             return AgentResult.failed(AgentError.of(chosen, t));
         }
     }

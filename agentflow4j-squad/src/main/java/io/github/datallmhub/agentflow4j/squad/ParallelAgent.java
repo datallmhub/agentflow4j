@@ -61,6 +61,7 @@ public final class ParallelAgent implements Agent {
                     try {
                         return branch.execute(context);
                     } catch (Throwable t) {
+                        reactor.core.Exceptions.throwIfJvmFatal(t);
                         return AgentResult.failed(AgentError.of(branchName, t));
                     }
                 }, pool));
