@@ -321,7 +321,8 @@ public final class AgentGraph implements Agent {
                     toRun.add(node);
                 }
             }
-            List<NodeAttempt> attempts = toRun.isEmpty() ? List.of() : runWave(toRun, context, recorder);
+            List<NodeAttempt> attempts = toRun.isEmpty() ? List.of()
+                    : runWave(toRun, context, recorder, deadlineNanos);
 
             // A node held back by an ApprovalGate never ran: it stays on the frontier.
             List<String> pending = new ArrayList<>();
@@ -449,8 +450,17 @@ public final class AgentGraph implements Agent {
         return finalResult;
     }
 
-    /** Runs one wave: inline when it holds a single node, on a bounded pool otherwise. */
-    private List<NodeAttempt> runWave(List<String> frontier, AgentContext context, RunRecorder recorder) {
+    /**
+     * Runs one wave: inline when it holds a single node, on a bounded pool
+     * otherwise. Parallel branches are waited for until the deadline of the
+     * run and no longer: those still running are then cancelled, which
+     * interrupts their thread. A node that ignores the interruption keeps
+     * running, but nothing it returns is used. A node running alone stays on
+     * the caller's thread and is not interrupted: the deadline is checked when
+     * it returns.
+     */
+    private List<NodeAttempt> runWave(List<String> frontier, AgentContext context, RunRecorder recorder,
+                                      @Nullable Long deadlineNanos) {
         if (frontier.size() == 1) {
             return List.of(attemptNode(frontier.get(0), context, recorder));
         }
@@ -463,18 +473,26 @@ public final class AgentGraph implements Agent {
             }
             List<NodeAttempt> attempts = new ArrayList<>(frontier.size());
             for (int i = 0; i < futures.size(); i++) {
+                String node = frontier.get(i);
                 try {
-                    attempts.add(futures.get(i).get());
+                    attempts.add(deadlineNanos == null
+                            ? futures.get(i).get()
+                            : futures.get(i).get(Math.max(0L, deadlineNanos - System.nanoTime()),
+                                    java.util.concurrent.TimeUnit.NANOSECONDS));
                 }
                 catch (java.util.concurrent.ExecutionException ex) {
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    attempts.add(new NodeAttempt(frontier.get(i),
-                            AgentResult.failed(AgentError.of(frontier.get(i), cause)), false));
+                    attempts.add(failedAttempt(node, ex.getCause() != null ? ex.getCause() : ex));
+                }
+                catch (java.util.concurrent.TimeoutException ex) {
+                    settleUnfinished(frontier, futures, i, attempts, unfinished ->
+                            new java.util.concurrent.TimeoutException(
+                                    "Graph exceeded timeout while running node '" + unfinished + "'"));
+                    break;
                 }
                 catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
-                    attempts.add(new NodeAttempt(frontier.get(i),
-                            AgentResult.failed(AgentError.of(frontier.get(i), ex)), false));
+                    settleUnfinished(frontier, futures, i, attempts, unfinished -> ex);
+                    break;
                 }
             }
             return attempts;
@@ -482,6 +500,39 @@ public final class AgentGraph implements Agent {
         finally {
             pool.shutdownNow();
         }
+    }
+
+    /**
+     * Stops waiting for the branches from {@code from} on: one that already
+     * finished keeps its result, the others are cancelled and reported failed
+     * with the cause that ended the wait.
+     */
+    private void settleUnfinished(List<String> frontier, List<java.util.concurrent.Future<NodeAttempt>> futures,
+                                  int from, List<NodeAttempt> attempts,
+                                  java.util.function.Function<String, Throwable> cause) {
+        for (int j = from; j < futures.size(); j++) {
+            String node = frontier.get(j);
+            java.util.concurrent.Future<NodeAttempt> future = futures.get(j);
+            if (future.isDone() && !future.isCancelled()) {
+                try {
+                    attempts.add(future.get());
+                    continue;
+                }
+                catch (java.util.concurrent.ExecutionException ex) {
+                    attempts.add(failedAttempt(node, ex.getCause() != null ? ex.getCause() : ex));
+                    continue;
+                }
+                catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            future.cancel(true);
+            attempts.add(failedAttempt(node, cause.apply(node)));
+        }
+    }
+
+    private static NodeAttempt failedAttempt(String node, Throwable cause) {
+        return new NodeAttempt(node, AgentResult.failed(AgentError.of(node, cause)), false);
     }
 
     /** Runs a single node: approval gate, retries, budget, state policy, listeners. */
@@ -749,6 +800,7 @@ public final class AgentGraph implements Agent {
                 sink.complete();
             }
             catch (Throwable t) {
+                reactor.core.Exceptions.throwIfJvmFatal(t);
                 sink.error(t);
             }
         }).subscribeOn(Schedulers.boundedElastic());
@@ -756,63 +808,7 @@ public final class AgentGraph implements Agent {
 
     private NodeOutcome streamNodeWithPolicy(Node node, AgentContext context,
                                              reactor.core.publisher.FluxSink<AgentEvent> sink) {
-        long start = System.nanoTime();
-        AgentResult result = null;
-        RetryPolicy policy = effectivePolicy(node);
-        int attempts = Math.max(1, policy.maxAttempts());
-        for (int i = 0; i < attempts; i++) {
-            AgentResult gate = gateBudget(node.name(), context);
-            if (gate != null) {
-                return new NodeOutcome(gate, System.nanoTime() - start);
-            }
-            result = tryStream(node, context, sink, i);
-            if (!result.hasError()) {
-                budgetPolicy.record(node.name(), result);
-                break;
-            }
-            budgetPolicy.release(node.name());
-            AgentError err = result.error();
-            if (err == null || err.cause() == null) {
-                break;
-            }
-            FailureClassification classification = policy.classify(err.cause());
-            if (classification.category() == FailureCategory.OVER_BUDGET) {
-                String reason = classification.reason() != null
-                        ? classification.reason()
-                        : "node '" + node.name() + "' signaled budget exhaustion";
-                log.warn("Node '{}' over-budget during stream, interrupting: {}",
-                        node.name(), reason);
-                result = AgentResult.interrupted(
-                        new InterruptRequest("budget.exceeded:" + node.name(), reason));
-                break;
-            }
-            boolean canRetry = i < attempts - 1
-                    && classification.category() == FailureCategory.TRANSIENT;
-            if (!canRetry) {
-                if (classification.category() == FailureCategory.PERMANENT) {
-                    log.warn("Node '{}' failed (PERMANENT), no retry: {}",
-                            node.name(),
-                            classification.reason() != null
-                                    ? classification.reason()
-                                    : err.cause().getClass().getSimpleName());
-                }
-                break;
-            }
-            long delay = classification.retryAfter() != null
-                    ? classification.retryAfter().toMillis()
-                    : policy.computeDelayMs(i + 1);
-            log.warn("Node '{}' failed during stream (TRANSIENT), retrying ({}/{}) after {}ms",
-                    node.name(), i + 1, attempts - 1, delay);
-            sleep(delay);
-        }
-        long duration = System.nanoTime() - start;
-
-        AgentError err = result != null ? result.error() : null;
-        if (err != null && errorPolicy == ErrorPolicy.SKIP_NODE) {
-            log.warn("Node '{}' failed during stream, skipping (policy=SKIP_NODE)",
-                    node.name(), err.cause());
-        }
-        return new NodeOutcome(result, duration);
+        return runWithPolicy(node, context, retryCount -> tryStream(node, context, sink, retryCount));
     }
 
     private AgentResult tryStream(Node node, AgentContext context,
@@ -830,6 +826,7 @@ public final class AgentGraph implements Agent {
             }
         }
         catch (Throwable t) {
+            reactor.core.Exceptions.throwIfJvmFatal(t);
             return AgentResult.failed(new AgentError(node.name(), t, retryCount));
         }
         AgentResult result = holder.get();
@@ -846,16 +843,38 @@ public final class AgentGraph implements Agent {
     }
 
     private NodeOutcome executeWithPolicy(Node node, AgentContext context) {
+        return runWithPolicy(node, context, retryCount -> tryExecute(node, context, retryCount));
+    }
+
+    /** One attempt of a node, numbered from 0. */
+    @FunctionalInterface
+    private interface NodeAttemptFn {
+        AgentResult run(int retryCount);
+    }
+
+    /**
+     * Budget, retries and failure classification around the attempts of one
+     * node. Blocking and streaming execution differ only in how an attempt is
+     * made, so both go through this loop.
+     */
+    private NodeOutcome runWithPolicy(Node node, AgentContext context, NodeAttemptFn attempt) {
         long start = System.nanoTime();
         AgentResult result = null;
         RetryPolicy policy = effectivePolicy(node);
         int attempts = Math.max(1, policy.maxAttempts());
         for (int i = 0; i < attempts; i++) {
+            if (Thread.currentThread().isInterrupted()) {
+                // The run was cancelled or timed out while this node waited to
+                // retry: starting it again would act after the caller gave up.
+                result = AgentResult.failed(new AgentError(node.name(),
+                        new InterruptedException("Node '" + node.name() + "' was cancelled"), i));
+                break;
+            }
             AgentResult gate = gateBudget(node.name(), context);
             if (gate != null) {
                 return new NodeOutcome(gate, System.nanoTime() - start);
             }
-            result = tryExecute(node, context, i);
+            result = attempt.run(i);
             if (!result.hasError()) {
                 budgetPolicy.record(node.name(), result);
                 break;
@@ -1010,6 +1029,7 @@ public final class AgentGraph implements Agent {
             return result;
         }
         catch (Throwable t) {
+            reactor.core.Exceptions.throwIfJvmFatal(t);
             return AgentResult.failed(new AgentError(node.name(), t, retryCount));
         }
     }
