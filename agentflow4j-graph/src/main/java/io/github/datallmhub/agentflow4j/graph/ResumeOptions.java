@@ -22,12 +22,15 @@ import org.springframework.ai.chat.messages.Message;
  *                      {@link ApprovalGate} factories let them run
  * @param messages      appended to the checkpointed context before the run
  *                      continues
+ * @param takeOver      resume a run that was executing at its last checkpoint,
+ *                      see {@link #takingOver()}
  */
 public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
-                            Map<String, String> rejectedNodes, Set<String> invalidatedNodes) {
+                            Map<String, String> rejectedNodes, Set<String> invalidatedNodes,
+                            boolean takeOver) {
 
     private static final ResumeOptions NONE =
-            new ResumeOptions(Set.of(), List.of(), Map.of(), Set.of());
+            new ResumeOptions(Set.of(), List.of(), Map.of(), Set.of(), false);
 
     public ResumeOptions {
         approvedNodes = Set.copyOf(Objects.requireNonNull(approvedNodes, "approvedNodes"));
@@ -36,8 +39,25 @@ public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
         invalidatedNodes = Set.copyOf(invalidatedNodes == null ? Set.of() : invalidatedNodes);
     }
 
+    public ResumeOptions(Set<String> approvedNodes, List<Message> messages,
+                         Map<String, String> rejectedNodes, Set<String> invalidatedNodes) {
+        this(approvedNodes, messages, rejectedNodes, invalidatedNodes, false);
+    }
+
     public ResumeOptions(Set<String> approvedNodes, List<Message> messages) {
         this(approvedNodes, messages, Map.of(), Set.of());
+    }
+
+    /**
+     * On a graph built with {@code exclusiveResume}, resumes a run that was
+     * executing at its last checkpoint instead of failing with
+     * {@link RunInDoubtException}. The nodes of its frontier run again: use it
+     * once you know they are not running elsewhere and that repeating them is
+     * acceptable.
+     */
+    @io.github.datallmhub.agentflow4j.core.Experimental
+    public ResumeOptions takingOver() {
+        return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidatedNodes, true);
     }
 
     /** Rejects a gated node: the run continues at the target declared by
@@ -49,14 +69,14 @@ public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
     public ResumeOptions withRejection(String node, String reason) {
         Map<String, String> rejections = new LinkedHashMap<>(rejectedNodes);
         rejections.put(Objects.requireNonNull(node, "node"), Objects.requireNonNull(reason, "reason"));
-        return new ResumeOptions(approvedNodes, messages, rejections, invalidatedNodes);
+        return new ResumeOptions(approvedNodes, messages, rejections, invalidatedNodes, takeOver);
     }
 
     /** Forces a node that already ran to run again on this resume. */
     public ResumeOptions withInvalidated(String node) {
         Set<String> invalidated = new LinkedHashSet<>(invalidatedNodes);
         invalidated.add(Objects.requireNonNull(node, "node"));
-        return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidated);
+        return new ResumeOptions(approvedNodes, messages, rejectedNodes, invalidated, takeOver);
     }
 
     public static ResumeOptions none() {
@@ -74,12 +94,12 @@ public record ResumeOptions(Set<String> approvedNodes, List<Message> messages,
     public ResumeOptions withApproval(String node) {
         Set<String> nodes = new LinkedHashSet<>(approvedNodes);
         nodes.add(Objects.requireNonNull(node, "node"));
-        return new ResumeOptions(nodes, messages, rejectedNodes, invalidatedNodes);
+        return new ResumeOptions(nodes, messages, rejectedNodes, invalidatedNodes, takeOver);
     }
 
     public ResumeOptions withMessages(Message... additional) {
         List<Message> all = new ArrayList<>(messages);
         all.addAll(List.of(additional));
-        return new ResumeOptions(approvedNodes, all, rejectedNodes, invalidatedNodes);
+        return new ResumeOptions(approvedNodes, all, rejectedNodes, invalidatedNodes, takeOver);
     }
 }

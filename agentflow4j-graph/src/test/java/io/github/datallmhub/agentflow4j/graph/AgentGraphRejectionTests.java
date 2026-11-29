@@ -72,6 +72,48 @@ class AgentGraphRejectionTests {
     }
 
     @Test
+    void aSkippedNodeTakesTheResultBasedTransitionItTookWhenItRan() {
+        List<String> calls = new CopyOnWriteArrayList<>();
+        InMemoryCheckpointStore store = new InMemoryCheckpointStore();
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("classify", ctx -> {
+                    calls.add("classify");
+                    return AgentResult.ofText("high");
+                })
+                .addNode("audit", ctx -> {
+                    calls.add("audit");
+                    return AgentResult.ofText("audited");
+                })
+                .addNode("fast", ctx -> {
+                    calls.add("fast");
+                    return AgentResult.ofText("fast");
+                })
+                .addNode("payment.transfer", ctx -> {
+                    calls.add("payment.transfer");
+                    return AgentResult.ofText("transferred");
+                })
+                .addEdge(Edge.onResult("classify", (ctx, result) -> "high".equals(result.text()), "audit"))
+                .addEdge("classify", "fast")
+                .addEdge("audit", "payment.transfer")
+                .addEdge("fast", "payment.transfer")
+                .approvalGate(ApprovalGate.requireFor("payment.transfer"))
+                .onRejection("payment.transfer", "classify")
+                .checkpointStore(store)
+                .build();
+
+        graph.invoke(AgentContext.of("pay"), RunOptions.ofRunId("run-o"));
+        assertThat(calls).containsExactly("classify", "audit");
+
+        // "classify" is skipped: its result is gone, yet it must lead to "audit" again, not to "fast".
+        AgentResult afterRejection = graph.resume("run-o",
+                ResumeOptions.ofRejection("payment.transfer", "amount too high"));
+
+        assertThat(afterRejection.isInterrupted()).isTrue();
+        assertThat(calls).containsExactly("classify", "audit");
+        assertThat(store.load("run-o").orElseThrow().resultRoutes()).containsEntry("classify", "audit");
+    }
+
+    @Test
     void invalidatingANodeMakesItRunAgain() {
         List<String> calls = new CopyOnWriteArrayList<>();
         InMemoryCheckpointStore store = new InMemoryCheckpointStore();

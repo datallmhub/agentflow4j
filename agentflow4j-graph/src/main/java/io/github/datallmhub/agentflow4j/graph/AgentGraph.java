@@ -42,6 +42,7 @@ public final class AgentGraph implements Agent {
     private final CheckpointStore checkpointStore;
     @Nullable
     private final RunLogStore runLogStore;
+    private final boolean exclusiveResume;
 
     private AgentGraph(Builder b) {
         this.name = b.name;
@@ -67,11 +68,15 @@ public final class AgentGraph implements Agent {
         this.listeners = List.copyOf(b.listeners);
         this.checkpointStore = b.checkpointStore;
         this.runLogStore = b.runLogStore;
+        this.exclusiveResume = b.exclusiveResume;
 
         validate();
     }
 
     private void validate() {
+        if (exclusiveResume && checkpointStore == null) {
+            throw new IllegalStateException("exclusiveResume needs a CheckpointStore");
+        }
         if (!nodes.containsKey(entryNode)) {
             throw new IllegalStateException("Entry node '" + entryNode + "' is not registered");
         }
@@ -132,10 +137,13 @@ public final class AgentGraph implements Agent {
         Objects.requireNonNull(initial, "initial");
         Objects.requireNonNull(options, "options");
         String runId = options.runId();
+        long revision = 0L;
         if (runId != null && checkpointStore != null) {
-            saveCheckpoint(checkpointStore, new Checkpoint(runId, entryNode, initial, 0, null));
+            revision = startCheckpoint(checkpointStore,
+                    new Checkpoint(runId, entryNode, initial, 0, null)).revision();
         }
-        return run(initial, List.of(entryNode), 0, runId, deadline(options.timeout()));
+        return run(initial, List.of(entryNode), 0, runId, deadline(options.timeout()),
+                Set.of(), Map.of(), revision);
     }
 
     @Override
@@ -158,6 +166,12 @@ public final class AgentGraph implements Agent {
      * built-in {@link ApprovalGate} factories ({@link ApprovalGate#requireFor},
      * {@link ApprovalGate#when}) let them run. A custom gate that ignores
      * {@link ApprovalGate#APPROVED_KEY} must arrange its own bypass signal.
+     *
+     * <p>On a graph built with {@link Builder#exclusiveResume(boolean)}, the
+     * call first claims the run: of several callers resuming the same paused
+     * run, one continues and the others fail with
+     * {@link CheckpointConflictException} or {@link RunInDoubtException}
+     * before any node runs.
      */
     public AgentResult resume(String runId, ResumeOptions options) {
         Objects.requireNonNull(runId, "runId");
@@ -165,6 +179,16 @@ public final class AgentGraph implements Agent {
         Checkpoint cp = requireCheckpointStore().load(runId)
                 .orElseThrow(() -> new IllegalStateException(
                         "No checkpoint found for runId=" + runId));
+        if (exclusiveResume) {
+            if (!cp.isInterrupted() && !options.takeOver()) {
+                throw new RunInDoubtException(runId, cp.nextNodes());
+            }
+            // Written before anything executes: it marks the run as executing
+            // and moves its revision, so a second caller cannot get through.
+            cp = saveCheckpoint(requireCheckpointStore(), new Checkpoint(cp.runId(), cp.nextNodes(),
+                    cp.context(), cp.iterations(), null, cp.completedNodes(), cp.resultRoutes(),
+                    cp.revision()));
+        }
         AgentContext context = cp.context();
         if (!options.approvedNodes().isEmpty()) {
             java.util.Set<String> existing = context.get(ApprovalGate.APPROVED_KEY);
@@ -194,11 +218,12 @@ public final class AgentGraph implements Agent {
             }
         }
         if (frontier.isEmpty()) {
-            requireCheckpointStore().delete(runId);
+            deleteCheckpoint(requireCheckpointStore(), runId, cp.revision());
             String reason = "approval.rejected:" + String.join(",", options.rejectedNodes().keySet());
             return AgentResult.interrupted(new InterruptRequest(reason, options.rejectedNodes()));
         }
-        return run(context, frontier, cp.iterations(), runId, null, completed);
+        return run(context, frontier, cp.iterations(), runId, null, completed, cp.resultRoutes(),
+                cp.revision());
     }
 
     @Nullable
@@ -224,13 +249,8 @@ public final class AgentGraph implements Agent {
      */
     private AgentResult run(AgentContext context, List<String> startFrontier,
                             int startIterations, @Nullable String runId,
-                            @Nullable Long deadlineNanos) {
-        return run(context, startFrontier, startIterations, runId, deadlineNanos, Set.of());
-    }
-
-    private AgentResult run(AgentContext context, List<String> startFrontier,
-                            int startIterations, @Nullable String runId,
-                            @Nullable Long deadlineNanos, Set<String> alreadyCompleted) {
+                            @Nullable Long deadlineNanos, Set<String> alreadyCompleted,
+                            Map<String, String> startRoutes, long startRevision) {
         log.info("graph.start: graph={}", name);
         List<String> frontier = List.copyOf(startFrontier);
         // Nodes a previous attempt of this run completed. Each entry is consumed
@@ -238,6 +258,9 @@ public final class AgentGraph implements Agent {
         Set<String> memo = new java.util.LinkedHashSet<>(alreadyCompleted);
         // What the checkpoint carries, so a later resume skips them in turn.
         Set<String> completed = new java.util.LinkedHashSet<>(alreadyCompleted);
+        // The result-based transition each completed node took, for when it is skipped.
+        Map<String, String> routes = new LinkedHashMap<>(startRoutes);
+        long revision = startRevision;
         AgentResult lastResult = null;
         int iterations = startIterations;
         CheckpointStore store = checkpointStore;
@@ -339,6 +362,13 @@ public final class AgentGraph implements Agent {
                 lastResult = attempt.result;
                 if (!attempt.result.hasError() && !attempt.result.isInterrupted()) {
                     completed.add(attempt.node);
+                    String route = resultRouteOf(attempt.node, context, attempt.result);
+                    if (route != null) {
+                        routes.put(attempt.node, route);
+                    }
+                    else {
+                        routes.remove(attempt.node);
+                    }
                 }
             }
 
@@ -350,7 +380,7 @@ public final class AgentGraph implements Agent {
             }
             for (String skipped : ready) {
                 if (!toRun.contains(skipped) && !pending.contains(skipped)) {
-                    for (String successor : nextNodes(skipped, context, lastResult)) {
+                    for (String successor : successorsOfSkipped(skipped, context, routes)) {
                         addUnique(next, successor);
                     }
                 }
@@ -375,8 +405,13 @@ public final class AgentGraph implements Agent {
 
             if (pendingInterrupt != null) {
                 if (runId != null && store != null && !next.isEmpty()) {
-                    saveCheckpoint(store, new Checkpoint(runId, next, context,
-                            iterations - 1, pendingInterrupt.interrupt(), completed));
+                    try {
+                        saveCheckpoint(store, new Checkpoint(runId, next, context,
+                                iterations - 1, pendingInterrupt.interrupt(), completed, routes, revision));
+                    }
+                    catch (CheckpointConflictException conflict) {
+                        return lostTheRun(next.get(0), conflict, recorder);
+                    }
                 }
                 String reason = pendingInterrupt.interrupt().reason();
                 recorder.complete("interrupted at " + next.get(0) + ": " + reason);
@@ -385,11 +420,17 @@ public final class AgentGraph implements Agent {
             }
 
             if (runId != null && store != null) {
-                if (!next.isEmpty()) {
-                    saveCheckpoint(store, new Checkpoint(runId, next, context, iterations, null, completed));
+                try {
+                    if (!next.isEmpty()) {
+                        revision = saveCheckpoint(store, new Checkpoint(runId, next, context, iterations,
+                                null, completed, routes, revision)).revision();
+                    }
+                    else {
+                        deleteCheckpoint(store, runId, revision);
+                    }
                 }
-                else {
-                    store.delete(runId);
+                catch (CheckpointConflictException conflict) {
+                    return lostTheRun(next.isEmpty() ? head : next.get(0), conflict, recorder);
                 }
             }
 
@@ -583,8 +624,10 @@ public final class AgentGraph implements Agent {
                 AgentResult lastResult = null;
                 String previousNode = null;
                 int iterations = 0;
+                long revision = 0L;
                 if (runId != null && store != null) {
-                    saveCheckpoint(store, new Checkpoint(runId, entryNode, initial, 0, null));
+                    revision = startCheckpoint(store,
+                            new Checkpoint(runId, entryNode, initial, 0, null)).revision();
                 }
 
                 while (currentNode != null) {
@@ -624,7 +667,7 @@ public final class AgentGraph implements Agent {
                         notifyApprovalRequired((ApprovalRequest) approvalInterrupt.interrupt().payload());
                         if (runId != null && store != null) {
                             saveCheckpoint(store, new Checkpoint(runId, currentNode, context,
-                                    iterations - 1, approvalInterrupt.interrupt()));
+                                    iterations - 1, approvalInterrupt.interrupt()).withRevision(revision));
                         }
                         notifyExit(currentNode, approvalInterrupt, 0L);
                         recorder.complete("approval required at " + currentNode);
@@ -669,7 +712,7 @@ public final class AgentGraph implements Agent {
                         }
                         if (runId != null && store != null) {
                             saveCheckpoint(store, new Checkpoint(runId, currentNode, context,
-                                    iterations - 1, outcome.result.interrupt()));
+                                    iterations - 1, outcome.result.interrupt()).withRevision(revision));
                         }
                         recorder.complete("interrupted at " + currentNode + ": " + reason);
                         notifyGraphComplete(outcome.result);
@@ -687,10 +730,11 @@ public final class AgentGraph implements Agent {
                     String next = queued.isEmpty() ? null : queued.remove(0);
                     if (runId != null && store != null) {
                         if (next != null) {
-                            saveCheckpoint(store, new Checkpoint(runId, next, context, iterations, null));
+                            revision = saveCheckpoint(store, new Checkpoint(runId, next, context,
+                                    iterations, null).withRevision(revision)).revision();
                         }
                         else {
-                            store.delete(runId);
+                            deleteCheckpoint(store, runId, revision);
                         }
                     }
 
@@ -1010,12 +1054,98 @@ public final class AgentGraph implements Agent {
         return List.copyOf(directs);
     }
 
-    private void saveCheckpoint(CheckpointStore store, Checkpoint checkpoint) {
-        store.save(checkpoint);
+    /**
+     * The target an {@link Edge.OnResult} chooses for this result, or
+     * {@code null} when another kind of edge decides where {@code from} leads.
+     */
+    @Nullable
+    private String resultRouteOf(String from, AgentContext context, AgentResult result) {
+        for (Edge edge : edges) {
+            if (!edge.from().equals(from)) {
+                continue;
+            }
+            if (edge instanceof Edge.OnResult onResult && onResult.matches(context, result)) {
+                return onResult.to();
+            }
+            if (edge instanceof Edge.Conditional cond && cond.matches(context)) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A skipped node takes the result-based transition it took when it ran:
+     * its result is no longer there for an {@link Edge.OnResult} to test.
+     */
+    private List<String> successorsOfSkipped(String node, AgentContext context, Map<String, String> routes) {
+        String recorded = routes.get(node);
+        if (recorded != null && nodes.containsKey(recorded)) {
+            return List.of(recorded);
+        }
+        return nextNodes(node, context, null);
+    }
+
+    /** Another caller took this run over: stop here instead of advancing it a second time. */
+    private AgentResult lostTheRun(String node, CheckpointConflictException conflict, RunRecorder recorder) {
+        log.warn("graph.checkpoint.conflict: graph={} node={}", name, node);
+        AgentError err = AgentError.of(node, conflict);
+        recorder.error(node, conflict.getMessage());
+        notifyError(node, err);
+        AgentResult failed = AgentResult.failed(err);
+        recorder.complete("failed at " + node);
+        notifyGraphComplete(failed);
+        return failed;
+    }
+
+    private void deleteCheckpoint(CheckpointStore store, String runId, long revision) {
+        if (exclusiveResume) {
+            // The checkpoint of a run in exclusive mode is there for as long as
+            // the run lasts: gone, or at another revision, means another caller has it.
+            Checkpoint stored = store.load(runId).orElse(null);
+            if (stored == null || stored.revision() != revision) {
+                throw new CheckpointConflictException(runId, revision);
+            }
+        }
+        store.delete(runId);
+    }
+
+    /**
+     * The first checkpoint of a run. In exclusive mode a run id that already
+     * has one is refused: starting over would hide a run that is paused, still
+     * executing, or in doubt.
+     */
+    private Checkpoint startCheckpoint(CheckpointStore store, Checkpoint checkpoint) {
+        if (!exclusiveResume) {
+            return saveCheckpoint(store, checkpoint);
+        }
+        if (store.load(checkpoint.runId()).isPresent()) {
+            throw new IllegalStateException("Run '" + checkpoint.runId() + "' already has a checkpoint:"
+                    + " resume it, or delete it from the store before starting it again");
+        }
+        Checkpoint first = checkpoint.withRevision(1L);
+        store.save(first);
+        notifyCheckpoint(first);
+        return first;
+    }
+
+    private void notifyCheckpoint(Checkpoint checkpoint) {
         for (AgentListener l : listeners) {
             try { l.onCheckpoint(name, checkpoint); }
             catch (Exception e) { log.warn("Listener failed on checkpoint", e); }
         }
+    }
+
+    private Checkpoint saveCheckpoint(CheckpointStore store, Checkpoint checkpoint) {
+        Checkpoint saved = checkpoint;
+        if (exclusiveResume) {
+            saved = store.saveIfUnchanged(checkpoint);
+        }
+        else {
+            store.save(checkpoint);
+        }
+        notifyCheckpoint(saved);
+        return saved;
     }
 
     private void notifyToolCalls(String node, AgentResult result) {
@@ -1098,6 +1228,7 @@ public final class AgentGraph implements Agent {
         private CheckpointStore checkpointStore;
         @Nullable
         private RunLogStore runLogStore;
+        private boolean exclusiveResume;
 
         public Builder name(String name) {
             this.name = Objects.requireNonNull(name, "name");
@@ -1210,6 +1341,27 @@ public final class AgentGraph implements Agent {
 
         public Builder checkpointStore(CheckpointStore store) {
             this.checkpointStore = Objects.requireNonNull(store, "store");
+            return this;
+        }
+
+        /**
+         * Lets one caller at a time resume a run. Without it, two calls to
+         * {@link AgentGraph#resume(String, ResumeOptions)} for the same paused
+         * run, a double click on an approval for instance, each run the node.
+         * With it, the first call claims the run and the other fails before
+         * any node runs.
+         *
+         * <p>The price: a run that stopped while it was executing, after a
+         * crash or a failed node, is no longer rerun silently. Resuming it
+         * fails with {@link RunInDoubtException} until the caller passes
+         * {@link ResumeOptions#takingOver()}.
+         *
+         * <p>How strict the claim is depends on
+         * {@link CheckpointStore#saveIfUnchanged(Checkpoint)} of the store.
+         */
+        @io.github.datallmhub.agentflow4j.core.Experimental
+        public Builder exclusiveResume(boolean exclusive) {
+            this.exclusiveResume = exclusive;
             return this;
         }
 
