@@ -1,5 +1,5 @@
 ---
-description: "Get started with AF4J: add the dependency to your Spring app, write your first agent, then compose a multi-agent graph. Java 17+, Spring Boot 3.x, Spring AI."
+description: "Get started with AF4J: add the dependency to your Spring app, write your first agent, then compose a multi-agent graph. Java 17+, Spring Boot 4.2, Spring AI 2.1."
 ---
 
 # Getting started
@@ -11,8 +11,10 @@ This page takes you from an empty Spring project to a running multi-agent graph.
 ## Requirements
 
 - **Java 17+**
-- **Spring Boot 3.x** (the project is built and tested on 3.5.x)
-- **Spring AI 1.0+** — AF4J builds on Spring AI's `ChatClient` and provider starters
+- **Spring Boot 4.2** (the line the project is built and tested on)
+- **Spring AI 2.1**: AF4J builds on Spring AI's `ChatClient` and provider starters
+
+On Spring Boot 3.5 with Spring AI 1.0 or 1.1, use AF4J 1.0.2.
 
 ## 1. Add the dependency
 
@@ -24,7 +26,7 @@ AF4J is published on [Maven Central](https://central.sonatype.com/artifact/io.gi
     <dependency>
         <groupId>io.github.datallmhub</groupId>
         <artifactId>agentflow4j-starter</artifactId>
-        <version>1.0.2</version>
+        <version>1.1.0</version>
     </dependency>
     ```
 
@@ -32,7 +34,7 @@ AF4J is published on [Maven Central](https://central.sonatype.com/artifact/io.gi
 
     ```groovy
     dependencies {
-        implementation 'io.github.datallmhub:agentflow4j-starter:1.0.2'
+        implementation 'io.github.datallmhub:agentflow4j-starter:1.1.0'
     }
     ```
 

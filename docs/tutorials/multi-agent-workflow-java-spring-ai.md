@@ -32,13 +32,13 @@ User submits document
 
 ## Setup
 
-**Requirements:** Java 17+, Spring Boot 3.x, Spring AI 1.0+.
+**Requirements:** Java 17+, Spring Boot 4.2, Spring AI 2.1.
 
 ```xml
 <dependency>
     <groupId>io.github.datallmhub</groupId>
     <artifactId>agentflow4j-starter</artifactId>
-    <version>1.0.2</version>
+    <version>1.1.0</version>
 </dependency>
 
 <!-- Spring AI provider — swap for OpenAI, Anthropic, Gemini, Ollama -->
