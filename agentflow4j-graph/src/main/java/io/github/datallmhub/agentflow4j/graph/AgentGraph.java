@@ -29,15 +29,15 @@ public final class AgentGraph implements Agent {
     private final List<Edge> edges;
     private final String entryNode;
     private final ErrorPolicy errorPolicy;
-    private final RetryPolicy retryPolicy;
-    private final BudgetPolicy budgetPolicy;
     private final StatePolicy statePolicy;
     private final ApprovalGate approvalGate;
     private final int maxIterations;
     private final int maxConcurrency;
     private final Map<String, String> rejectionRoutes;
-    private final Map<String, Set<String>> predecessors;
-    private final List<AgentListener> listeners;
+    private final GraphRouting routing;
+    private final ListenerDispatcher dispatcher;
+    private final NodeRunner nodeRunner;
+    private final CheckpointCoordinator checkpoints;
     @Nullable
     private final CheckpointStore checkpointStore;
     @Nullable
@@ -53,25 +53,20 @@ public final class AgentGraph implements Agent {
         this.entryNode = Objects.requireNonNull(b.entryNode,
                 "entryNode must be set (first addNode is used by default)");
         this.errorPolicy = b.errorPolicy;
-        this.retryPolicy = b.retryPolicy != null ? b.retryPolicy : RetryPolicy.none();
-        this.budgetPolicy = b.budgetPolicy;
+        RetryPolicy retryPolicy = b.retryPolicy != null ? b.retryPolicy : RetryPolicy.none();
         this.statePolicy = b.statePolicy;
         this.approvalGate = b.approvalGate;
         this.maxIterations = b.maxIterations;
         this.maxConcurrency = b.maxConcurrency;
         this.rejectionRoutes = Map.copyOf(b.rejectionRoutes);
-        Map<String, Set<String>> incoming = new LinkedHashMap<>();
-        for (Edge edge : this.edges) {
-            if (!edge.from().equals(edge.to())) {
-                incoming.computeIfAbsent(edge.to(), k -> new java.util.LinkedHashSet<>()).add(edge.from());
-            }
-        }
-        this.predecessors = Map.copyOf(incoming);
-        this.listeners = List.copyOf(b.listeners);
+        this.routing = new GraphRouting(this.nodes.keySet(), this.edges);
+        this.dispatcher = new ListenerDispatcher(this.name, b.listeners);
+        this.nodeRunner = new NodeRunner(this.name, this.errorPolicy, retryPolicy, b.budgetPolicy);
         this.checkpointStore = b.checkpointStore;
         this.runLogStore = b.runLogStore;
         this.exclusiveResume = b.exclusiveResume;
         this.approvalVerifier = b.approvalVerifier;
+        this.checkpoints = new CheckpointCoordinator(this.exclusiveResume, this.dispatcher);
 
         validate();
     }
@@ -143,7 +138,7 @@ public final class AgentGraph implements Agent {
         AgentContext start = withoutUnverifiedApprovals(initial);
         long revision = 0L;
         if (runId != null && checkpointStore != null) {
-            revision = startCheckpoint(checkpointStore,
+            revision = checkpoints.start(checkpointStore,
                     new Checkpoint(runId, entryNode, start, 0, null)).revision();
         }
         return run(start, List.of(entryNode), 0, runId, deadline(options.timeout()),
@@ -213,7 +208,7 @@ public final class AgentGraph implements Agent {
         if (exclusiveResume) {
             // Written before anything executes: it marks the run as executing
             // and moves its revision, so a second caller cannot get through.
-            cp = saveCheckpoint(requireCheckpointStore(), new Checkpoint(cp.runId(), cp.nextNodes(),
+            cp = checkpoints.save(requireCheckpointStore(), new Checkpoint(cp.runId(), cp.nextNodes(),
                     cp.context(), cp.iterations(), null, cp.completedNodes(), cp.resultRoutes(),
                     cp.revision()));
         }
@@ -221,7 +216,7 @@ public final class AgentGraph implements Agent {
         for (ApprovalGrant grant : grants) {
             log.info("graph.approval.granted: graph={} node={}", name, grant.nodeName());
             recorder.approvalGranted(grant.nodeName(), grant.approver());
-            notifyApprovalGranted(grant);
+            dispatcher.notifyApprovalGranted(grant);
         }
         AgentContext context = cp.context();
         if (!options.approvedNodes().isEmpty()) {
@@ -248,11 +243,11 @@ public final class AgentGraph implements Agent {
                     name, rejected, rejection.getValue(), target);
             if (target != null) {
                 // The route may lead back through nodes that already ran: the memo keeps them from repeating.
-                addUnique(frontier, target);
+                GraphRouting.addUnique(frontier, target);
             }
         }
         if (frontier.isEmpty()) {
-            deleteCheckpoint(requireCheckpointStore(), runId, cp.revision());
+            checkpoints.delete(requireCheckpointStore(), runId, cp.revision());
             String reason = "approval.rejected:" + String.join(",", options.rejectedNodes().keySet());
             return AgentResult.interrupted(new InterruptRequest(reason, options.rejectedNodes()));
         }
@@ -305,7 +300,7 @@ public final class AgentGraph implements Agent {
                 AgentError err = AgentError.of(head,
                         new InterruptedException("Graph execution interrupted"));
                 recorder.error(head, "interrupted");
-                notifyError(head, err);
+                dispatcher.notifyError(head, err);
                 return AgentResult.failed(err);
             }
             if (deadlineNanos != null && System.nanoTime() > deadlineNanos) {
@@ -313,14 +308,14 @@ public final class AgentGraph implements Agent {
                         new java.util.concurrent.TimeoutException(
                                 "Graph exceeded timeout before entering node '" + head + "'"));
                 recorder.error(head, "timeout");
-                notifyError(head, err);
+                dispatcher.notifyError(head, err);
                 return AgentResult.failed(err);
             }
             if (++iterations > maxIterations) {
                 AgentError err = AgentError.of(head,
                         new IllegalStateException("Max iterations exceeded: " + maxIterations));
                 recorder.error(head, "max iterations exceeded");
-                notifyError(head, err);
+                dispatcher.notifyError(head, err);
                 return AgentResult.failed(err);
             }
 
@@ -329,7 +324,7 @@ public final class AgentGraph implements Agent {
             List<String> ready = new ArrayList<>();
             List<String> deferred = new ArrayList<>();
             for (String node : frontier) {
-                if (waitsForFrontier(node, frontier)) {
+                if (routing.waitsForFrontier(node, frontier)) {
                     deferred.add(node);
                 }
                 else {
@@ -372,7 +367,7 @@ public final class AgentGraph implements Agent {
             for (NodeAttempt attempt : ran) {
                 if (attempt.result.hasError() && errorPolicy == ErrorPolicy.FAIL_FAST) {
                     recorder.complete("failed at " + attempt.node);
-                    notifyGraphComplete(attempt.result);
+                    dispatcher.notifyGraphComplete(attempt.result);
                     return attempt.result;
                 }
             }
@@ -384,10 +379,10 @@ public final class AgentGraph implements Agent {
             catch (StateConflictException conflict) {
                 AgentError err = AgentError.of(conflict.firstNode(), conflict);
                 recorder.error(conflict.firstNode(), conflict.getMessage());
-                notifyError(conflict.firstNode(), err);
+                dispatcher.notifyError(conflict.firstNode(), err);
                 AgentResult failed = AgentResult.failed(err);
                 recorder.complete("failed at " + conflict.firstNode());
-                notifyGraphComplete(failed);
+                dispatcher.notifyGraphComplete(failed);
                 return failed;
             }
             context = merged;
@@ -395,7 +390,7 @@ public final class AgentGraph implements Agent {
                 lastResult = attempt.result;
                 if (!attempt.result.hasError() && !attempt.result.isInterrupted()) {
                     completed.add(attempt.node);
-                    String route = resultRouteOf(attempt.node, context, attempt.result);
+                    String route = routing.resultRouteOf(attempt.node, context, attempt.result);
                     if (route != null) {
                         routes.put(attempt.node, route);
                     }
@@ -409,12 +404,12 @@ public final class AgentGraph implements Agent {
             // on a predecessor keep their place on the next frontier.
             List<String> next = new ArrayList<>(pending);
             for (String waiting : deferred) {
-                addUnique(next, waiting);
+                GraphRouting.addUnique(next, waiting);
             }
             for (String skipped : ready) {
                 if (!toRun.contains(skipped) && !pending.contains(skipped)) {
-                    for (String successor : successorsOfSkipped(skipped, context, routes)) {
-                        addUnique(next, successor);
+                    for (String successor : routing.successorsOfSkipped(skipped, context, routes)) {
+                        GraphRouting.addUnique(next, successor);
                     }
                 }
             }
@@ -423,23 +418,23 @@ public final class AgentGraph implements Agent {
                     String reason = attempt.result.interrupt().reason();
                     if (reason.startsWith("budget.exceeded")) {
                         recorder.budgetExceeded(attempt.node, reason);
-                        notifyBudgetExceeded(attempt.node, attempt.result.interrupt());
+                        dispatcher.notifyBudgetExceeded(attempt.node, attempt.result.interrupt());
                     }
                     if (pendingInterrupt == null) {
                         pendingInterrupt = attempt.result;
                     }
-                    addUnique(next, attempt.node);
+                    GraphRouting.addUnique(next, attempt.node);
                     continue;
                 }
-                for (String successor : nextNodes(attempt.node, context, attempt.result)) {
-                    addUnique(next, successor);
+                for (String successor : routing.nextNodes(attempt.node, context, attempt.result)) {
+                    GraphRouting.addUnique(next, successor);
                 }
             }
 
             if (pendingInterrupt != null) {
                 if (runId != null && store != null && !next.isEmpty()) {
                     try {
-                        saveCheckpoint(store, new Checkpoint(runId, next, context,
+                        checkpoints.save(store, new Checkpoint(runId, next, context,
                                 iterations - 1, pendingInterrupt.interrupt(), completed, routes, revision));
                     }
                     catch (CheckpointConflictException conflict) {
@@ -448,18 +443,18 @@ public final class AgentGraph implements Agent {
                 }
                 String reason = pendingInterrupt.interrupt().reason();
                 recorder.complete("interrupted at " + next.get(0) + ": " + reason);
-                notifyGraphComplete(pendingInterrupt);
+                dispatcher.notifyGraphComplete(pendingInterrupt);
                 return pendingInterrupt;
             }
 
             if (runId != null && store != null) {
                 try {
                     if (!next.isEmpty()) {
-                        revision = saveCheckpoint(store, new Checkpoint(runId, next, context, iterations,
+                        revision = checkpoints.save(store, new Checkpoint(runId, next, context, iterations,
                                 null, completed, routes, revision)).revision();
                     }
                     else {
-                        deleteCheckpoint(store, runId, revision);
+                        checkpoints.delete(store, runId, revision);
                     }
                 }
                 catch (CheckpointConflictException conflict) {
@@ -468,9 +463,9 @@ public final class AgentGraph implements Agent {
             }
 
             for (NodeAttempt attempt : ran) {
-                for (String successor : nextNodes(attempt.node, context, attempt.result)) {
+                for (String successor : routing.nextNodes(attempt.node, context, attempt.result)) {
                     recorder.transition(attempt.node, successor);
-                    notifyTransition(attempt.node, successor);
+                    dispatcher.notifyTransition(attempt.node, successor);
                 }
             }
             frontier = next;
@@ -478,7 +473,7 @@ public final class AgentGraph implements Agent {
 
         AgentResult finalResult = lastResult != null ? lastResult : AgentResult.ofText(null);
         recorder.complete("completed");
-        notifyGraphComplete(finalResult);
+        dispatcher.notifyGraphComplete(finalResult);
         return finalResult;
     }
 
@@ -571,32 +566,32 @@ public final class AgentGraph implements Agent {
     private NodeAttempt attemptNode(String nodeName, AgentContext context, RunRecorder recorder) {
         Node node = nodes.get(nodeName);
         recorder.enter(nodeName);
-        notifyEnter(nodeName, context);
+        dispatcher.notifyEnter(nodeName, context);
 
         AgentResult approvalInterrupt = gateApproval(nodeName, context);
         if (approvalInterrupt != null) {
             recorder.approvalRequired(nodeName, approvalInterrupt.interrupt().reason());
-            notifyApprovalRequired((ApprovalRequest) approvalInterrupt.interrupt().payload());
-            notifyExit(nodeName, approvalInterrupt, 0L);
+            dispatcher.notifyApprovalRequired((ApprovalRequest) approvalInterrupt.interrupt().payload());
+            dispatcher.notifyExit(nodeName, approvalInterrupt, 0L);
             return new NodeAttempt(nodeName, approvalInterrupt, true);
         }
 
-        NodeOutcome outcome = enforceStatePolicy(nodeName, executeWithPolicy(node, context));
-        recorder.exit(nodeName, outcome.durationNanos);
-        notifyToolCalls(nodeName, outcome.result);
-        notifyExit(nodeName, outcome.result, outcome.durationNanos);
+        NodeOutcome outcome = enforceStatePolicy(nodeName, nodeRunner.execute(node, context));
+        recorder.exit(nodeName, outcome.durationNanos());
+        dispatcher.notifyToolCalls(nodeName, outcome.result());
+        dispatcher.notifyExit(nodeName, outcome.result(), outcome.durationNanos());
 
-        if (outcome.result.hasError()) {
-            AgentError err = outcome.result.error();
+        if (outcome.result().hasError()) {
+            AgentError err = outcome.result().error();
             if (err != null && err.cause() instanceof StatePolicyViolation spv) {
                 recorder.stateDenied(nodeName, spv.reason());
             }
             else {
                 recorder.error(nodeName, errorMessage(err));
             }
-            notifyError(nodeName, err);
+            dispatcher.notifyError(nodeName, err);
         }
-        return new NodeAttempt(nodeName, outcome.result, false);
+        return new NodeAttempt(nodeName, outcome.result(), false);
     }
 
     /**
@@ -626,26 +621,6 @@ public final class AgentGraph implements Agent {
             }
         }
         return merged;
-    }
-
-    /** True when another node of {@code frontier} leads into {@code node}. */
-    private boolean waitsForFrontier(String node, List<String> frontier) {
-        Set<String> incoming = predecessors.get(node);
-        if (incoming == null) {
-            return false;
-        }
-        for (String other : frontier) {
-            if (!other.equals(node) && incoming.contains(other)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void addUnique(List<String> target, String node) {
-        if (!target.contains(node)) {
-            target.add(node);
-        }
     }
 
     private record NodeAttempt(String node, AgentResult result, boolean approvalRequired) {}
@@ -708,7 +683,7 @@ public final class AgentGraph implements Agent {
                 int iterations = 0;
                 long revision = 0L;
                 if (runId != null && store != null) {
-                    revision = startCheckpoint(store,
+                    revision = checkpoints.start(store,
                             new Checkpoint(runId, entryNode, context, 0, null)).revision();
                 }
 
@@ -718,7 +693,7 @@ public final class AgentGraph implements Agent {
                                 new java.util.concurrent.TimeoutException(
                                         "Graph exceeded timeout before entering node '" + currentNode + "'"));
                         recorder.error(currentNode, "timeout");
-                        notifyError(currentNode, err);
+                        dispatcher.notifyError(currentNode, err);
                         sink.next(AgentEvent.completed(AgentResult.failed(err)));
                         sink.complete();
                         return;
@@ -736,74 +711,74 @@ public final class AgentGraph implements Agent {
                     if (previousNode != null) {
                         recorder.transition(previousNode, currentNode);
                         sink.next(AgentEvent.transition(previousNode, currentNode));
-                        notifyTransition(previousNode, currentNode);
+                        dispatcher.notifyTransition(previousNode, currentNode);
                     }
 
                     Node node = nodes.get(currentNode);
                     recorder.enter(currentNode);
-                    notifyEnter(currentNode, context);
+                    dispatcher.notifyEnter(currentNode, context);
 
                     AgentResult approvalInterrupt = gateApproval(currentNode, context);
                     if (approvalInterrupt != null) {
                         recorder.approvalRequired(currentNode, approvalInterrupt.interrupt().reason());
-                        notifyApprovalRequired((ApprovalRequest) approvalInterrupt.interrupt().payload());
+                        dispatcher.notifyApprovalRequired((ApprovalRequest) approvalInterrupt.interrupt().payload());
                         if (runId != null && store != null) {
-                            saveCheckpoint(store, new Checkpoint(runId, currentNode, context,
+                            checkpoints.save(store, new Checkpoint(runId, currentNode, context,
                                     iterations - 1, approvalInterrupt.interrupt()).withRevision(revision));
                         }
-                        notifyExit(currentNode, approvalInterrupt, 0L);
+                        dispatcher.notifyExit(currentNode, approvalInterrupt, 0L);
                         recorder.complete("approval required at " + currentNode);
-                        notifyGraphComplete(approvalInterrupt);
+                        dispatcher.notifyGraphComplete(approvalInterrupt);
                         sink.next(AgentEvent.completed(approvalInterrupt));
                         sink.complete();
                         return;
                     }
 
-                    NodeOutcome outcome = streamNodeWithPolicy(node, context, sink);
+                    NodeOutcome outcome = nodeRunner.stream(node, context, sink);
                     outcome = enforceStatePolicy(currentNode, outcome);
-                    recorder.exit(currentNode, outcome.durationNanos);
-                    notifyToolCalls(currentNode, outcome.result);
-                    notifyExit(currentNode, outcome.result, outcome.durationNanos);
+                    recorder.exit(currentNode, outcome.durationNanos());
+                    dispatcher.notifyToolCalls(currentNode, outcome.result());
+                    dispatcher.notifyExit(currentNode, outcome.result(), outcome.durationNanos());
 
-                    if (outcome.result.hasError()) {
-                        AgentError err = outcome.result.error();
+                    if (outcome.result().hasError()) {
+                        AgentError err = outcome.result().error();
                         if (err != null && err.cause() instanceof StatePolicyViolation spv) {
                             recorder.stateDenied(currentNode, spv.reason());
                         } else {
                             recorder.error(currentNode, errorMessage(err));
                         }
-                        notifyError(currentNode, err);
+                        dispatcher.notifyError(currentNode, err);
                         if (errorPolicy == ErrorPolicy.FAIL_FAST) {
                             recorder.complete("failed at " + currentNode);
-                            sink.next(AgentEvent.completed(outcome.result));
+                            sink.next(AgentEvent.completed(outcome.result()));
                             sink.complete();
                             return;
                         }
-                        lastResult = outcome.result;
+                        lastResult = outcome.result();
                     }
                     else {
-                        context = context.applyResult(outcome.result);
-                        lastResult = outcome.result;
+                        context = context.applyResult(outcome.result());
+                        lastResult = outcome.result();
                     }
 
-                    if (outcome.result.isInterrupted()) {
-                        String reason = outcome.result.interrupt().reason();
+                    if (outcome.result().isInterrupted()) {
+                        String reason = outcome.result().interrupt().reason();
                         if (reason.startsWith("budget.exceeded")) {
                             recorder.budgetExceeded(currentNode, reason);
-                            notifyBudgetExceeded(currentNode, outcome.result.interrupt());
+                            dispatcher.notifyBudgetExceeded(currentNode, outcome.result().interrupt());
                         }
                         if (runId != null && store != null) {
-                            saveCheckpoint(store, new Checkpoint(runId, currentNode, context,
-                                    iterations - 1, outcome.result.interrupt()).withRevision(revision));
+                            checkpoints.save(store, new Checkpoint(runId, currentNode, context,
+                                    iterations - 1, outcome.result().interrupt()).withRevision(revision));
                         }
                         recorder.complete("interrupted at " + currentNode + ": " + reason);
-                        notifyGraphComplete(outcome.result);
-                        sink.next(AgentEvent.completed(outcome.result));
+                        dispatcher.notifyGraphComplete(outcome.result());
+                        sink.next(AgentEvent.completed(outcome.result()));
                         sink.complete();
                         return;
                     }
 
-                    List<String> successors = nextNodes(currentNode, context, lastResult);
+                    List<String> successors = routing.nextNodes(currentNode, context, lastResult);
                     for (String successor : successors) {
                         if (!queued.contains(successor)) {
                             queued.add(successor);
@@ -812,11 +787,11 @@ public final class AgentGraph implements Agent {
                     String next = queued.isEmpty() ? null : queued.remove(0);
                     if (runId != null && store != null) {
                         if (next != null) {
-                            revision = saveCheckpoint(store, new Checkpoint(runId, next, context,
+                            revision = checkpoints.save(store, new Checkpoint(runId, next, context,
                                     iterations, null).withRevision(revision)).revision();
                         }
                         else {
-                            deleteCheckpoint(store, runId, revision);
+                            checkpoints.delete(store, runId, revision);
                         }
                     }
 
@@ -826,7 +801,7 @@ public final class AgentGraph implements Agent {
 
                 AgentResult finalResult = lastResult != null ? lastResult : AgentResult.ofText(null);
                 recorder.complete("completed");
-                notifyGraphComplete(finalResult);
+                dispatcher.notifyGraphComplete(finalResult);
                 sink.next(AgentEvent.completed(finalResult));
                 sink.complete();
             }
@@ -835,123 +810,6 @@ public final class AgentGraph implements Agent {
                 sink.error(t);
             }
         }).subscribeOn(Schedulers.boundedElastic());
-    }
-
-    private NodeOutcome streamNodeWithPolicy(Node node, AgentContext context,
-                                             reactor.core.publisher.FluxSink<AgentEvent> sink) {
-        return runWithPolicy(node, context, retryCount -> tryStream(node, context, sink, retryCount));
-    }
-
-    private AgentResult tryStream(Node node, AgentContext context,
-                                  reactor.core.publisher.FluxSink<AgentEvent> sink, int retryCount) {
-        java.util.concurrent.atomic.AtomicReference<AgentResult> holder =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        try {
-            for (AgentEvent event : node.executeStream(context).toIterable()) {
-                if (event instanceof AgentEvent.Completed completed) {
-                    holder.set(completed.result());
-                }
-                else {
-                    sink.next(event);
-                }
-            }
-        }
-        catch (Throwable t) {
-            reactor.core.Exceptions.throwIfJvmFatal(t);
-            return AgentResult.failed(new AgentError(node.name(), t, retryCount));
-        }
-        AgentResult result = holder.get();
-        if (result == null) {
-            return AgentResult.failed(new AgentError(node.name(),
-                    new IllegalStateException("Node stream did not emit a Completed event"),
-                    retryCount));
-        }
-        AgentError err = result.error();
-        if (err != null) {
-            return AgentResult.failed(err.withRetryCount(retryCount));
-        }
-        return result;
-    }
-
-    private NodeOutcome executeWithPolicy(Node node, AgentContext context) {
-        return runWithPolicy(node, context, retryCount -> tryExecute(node, context, retryCount));
-    }
-
-    /** One attempt of a node, numbered from 0. */
-    @FunctionalInterface
-    private interface NodeAttemptFn {
-        AgentResult run(int retryCount);
-    }
-
-    /**
-     * Budget, retries and failure classification around the attempts of one
-     * node. Blocking and streaming execution differ only in how an attempt is
-     * made, so both go through this loop.
-     */
-    private NodeOutcome runWithPolicy(Node node, AgentContext context, NodeAttemptFn attempt) {
-        long start = System.nanoTime();
-        AgentResult result = null;
-        RetryPolicy policy = effectivePolicy(node);
-        int attempts = Math.max(1, policy.maxAttempts());
-        for (int i = 0; i < attempts; i++) {
-            if (Thread.currentThread().isInterrupted()) {
-                // The run was cancelled or timed out while this node waited to
-                // retry: starting it again would act after the caller gave up.
-                result = AgentResult.failed(new AgentError(node.name(),
-                        new InterruptedException("Node '" + node.name() + "' was cancelled"), i));
-                break;
-            }
-            AgentResult gate = gateBudget(node.name(), context);
-            if (gate != null) {
-                return new NodeOutcome(gate, System.nanoTime() - start);
-            }
-            result = attempt.run(i);
-            if (!result.hasError()) {
-                budgetPolicy.record(node.name(), result);
-                break;
-            }
-            budgetPolicy.release(node.name());
-            AgentError err = result.error();
-            if (err == null || err.cause() == null) {
-                break;
-            }
-            FailureClassification classification = policy.classify(err.cause());
-            if (classification.category() == FailureCategory.OVER_BUDGET) {
-                String reason = classification.reason() != null
-                        ? classification.reason()
-                        : "node '" + node.name() + "' signaled budget exhaustion";
-                log.warn("Node '{}' over-budget, interrupting: {}", node.name(), reason);
-                result = AgentResult.interrupted(
-                        new InterruptRequest("budget.exceeded:" + node.name(), reason));
-                break;
-            }
-            boolean canRetry = i < attempts - 1
-                    && classification.category() == FailureCategory.TRANSIENT;
-            if (!canRetry) {
-                if (classification.category() == FailureCategory.PERMANENT) {
-                    log.warn("Node '{}' failed (PERMANENT), no retry: {}",
-                            node.name(),
-                            classification.reason() != null
-                                    ? classification.reason()
-                                    : err.cause().getClass().getSimpleName());
-                }
-                break;
-            }
-            long delay = classification.retryAfter() != null
-                    ? classification.retryAfter().toMillis()
-                    : policy.computeDelayMs(i + 1);
-            log.warn("Node '{}' failed (TRANSIENT), retrying ({}/{}) after {}ms",
-                    node.name(), i + 1, attempts - 1, delay);
-            sleep(delay);
-        }
-        long duration = System.nanoTime() - start;
-
-        AgentError err = result != null ? result.error() : null;
-        if (err != null && errorPolicy == ErrorPolicy.SKIP_NODE) {
-            log.warn("Node '{}' failed, skipping (policy=SKIP_NODE)", node.name(), err.cause());
-        }
-
-        return new NodeOutcome(result, duration);
     }
 
     /**
@@ -987,23 +845,23 @@ public final class AgentGraph implements Agent {
      * SKIP_NODE) decides what to do next.
      */
     private NodeOutcome enforceStatePolicy(String nodeName, NodeOutcome outcome) {
-        if (outcome.result.hasError()) {
+        if (outcome.result().hasError()) {
             return outcome;
         }
-        if (approvalVerifier != null && outcome.result.stateUpdates().containsKey(ApprovalGate.APPROVED_KEY)) {
+        if (approvalVerifier != null && outcome.result().stateUpdates().containsKey(ApprovalGate.APPROVED_KEY)) {
             String reason = "an approval is given through resume, not written by a node";
             log.warn("graph.state.deny: graph={} node={} key={} reason={}",
                     name, nodeName, ApprovalGate.APPROVED_KEY.name(), reason);
             return new NodeOutcome(
                     AgentResult.failed(AgentError.of(nodeName, new StatePolicyViolation(ApprovalGate.APPROVED_KEY,
-                            outcome.result.stateUpdates().get(ApprovalGate.APPROVED_KEY), reason))),
-                    outcome.durationNanos);
+                            outcome.result().stateUpdates().get(ApprovalGate.APPROVED_KEY), reason))),
+                    outcome.durationNanos());
         }
         if (statePolicy == StatePolicy.ALLOW_ALL) {
             return outcome;
         }
         for (Map.Entry<io.github.datallmhub.agentflow4j.core.StateKey<?>, Object> entry
-                : outcome.result.stateUpdates().entrySet()) {
+                : outcome.result().stateUpdates().entrySet()) {
             io.github.datallmhub.agentflow4j.core.StateKey<?> key = entry.getKey();
             StatePolicy.Decision decision = statePolicy.check(key, entry.getValue());
             if (decision.denied()) {
@@ -1014,139 +872,10 @@ public final class AgentGraph implements Agent {
                         name, nodeName, key.name(), reason);
                 return new NodeOutcome(
                         AgentResult.failed(AgentError.of(nodeName, violation)),
-                        outcome.durationNanos);
+                        outcome.durationNanos());
             }
         }
         return outcome;
-    }
-
-    /**
-     * Asks the {@link BudgetPolicy} whether the upcoming attempt fits in the
-     * configured budget, and has it set the estimate aside when it does. Returns {@code null} when the call is allowed,
-     * otherwise an interrupted {@link AgentResult} carrying an
-     * {@link InterruptRequest} that the caller can resume from.
-     */
-    @Nullable
-    private AgentResult gateBudget(String nodeName, AgentContext context) {
-        if (budgetPolicy == BudgetPolicy.NOOP) {
-            return null;
-        }
-        BudgetPolicy.Decision decision = budgetPolicy.reserve(nodeName, context);
-        if (decision.allowed()) {
-            return null;
-        }
-        BudgetPolicy.Breach breach = decision.breach();
-        log.warn("graph.budget.breach: graph={} node={} scope={} limit={} projected={}",
-                name, nodeName, breach.scope(), breach.limit(), breach.projected());
-        InterruptRequest request = new InterruptRequest(
-                "budget.exceeded:" + breach.scope(), breach);
-        return AgentResult.interrupted(request);
-    }
-
-    private RetryPolicy effectivePolicy(Node node) {
-        RetryPolicy override = node.retryPolicy();
-        return override != null ? override : retryPolicy;
-    }
-
-    private static void sleep(long millis) {
-        if (millis <= 0) {
-            return;
-        }
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    private AgentResult tryExecute(Node node, AgentContext context, int retryCount) {
-        try {
-            CircuitBreakerPolicy cb = node.circuitBreaker();
-            AgentResult result = cb != null
-                    ? cb.execute(node.name(), () -> node.execute(context))
-                    : node.execute(context);
-            AgentError err = result.error();
-            if (err != null) {
-                return AgentResult.failed(err.withRetryCount(retryCount));
-            }
-            return result;
-        }
-        catch (Throwable t) {
-            reactor.core.Exceptions.throwIfJvmFatal(t);
-            return AgentResult.failed(new AgentError(node.name(), t, retryCount));
-        }
-    }
-
-    /**
-     * Resolves the successors of {@code from}, applying edges in declaration
-     * order with the following priority:
-     *
-     * <ol>
-     *   <li>{@link Edge.OnResult}: tested first, and the first match wins alone.
-     *       Useful for routing on a node's output.</li>
-     *   <li>{@link Edge.Conditional}: tested next, and the first match wins
-     *       alone. Useful for routing on accumulated state.</li>
-     *   <li>{@link Edge.Direct}: the fallback when no predicate fired.
-     *       <b>Every</b> direct edge is taken, so several direct edges out of
-     *       one node are independent branches that run in parallel and join on
-     *       the nodes they lead to.</li>
-     * </ol>
-     *
-     * <p>If you declare both an {@code OnResult} and a {@code Direct} edge from
-     * the same node, the {@code OnResult} wins when its predicate is
-     * {@code true}; the direct edges are only taken when it is {@code false}.
-     */
-    private List<String> nextNodes(String from, AgentContext context, AgentResult lastResult) {
-        List<String> directs = new ArrayList<>();
-        for (Edge edge : edges) {
-            if (!edge.from().equals(from)) {
-                continue;
-            }
-            if (edge instanceof Edge.OnResult onResult
-                    && lastResult != null
-                    && onResult.matches(context, lastResult)) {
-                return List.of(onResult.to());
-            }
-            if (edge instanceof Edge.Conditional cond && cond.matches(context)) {
-                return List.of(cond.to());
-            }
-            if (edge instanceof Edge.Direct direct) {
-                addUnique(directs, direct.to());
-            }
-        }
-        return List.copyOf(directs);
-    }
-
-    /**
-     * The target an {@link Edge.OnResult} chooses for this result, or
-     * {@code null} when another kind of edge decides where {@code from} leads.
-     */
-    @Nullable
-    private String resultRouteOf(String from, AgentContext context, AgentResult result) {
-        for (Edge edge : edges) {
-            if (!edge.from().equals(from)) {
-                continue;
-            }
-            if (edge instanceof Edge.OnResult onResult && onResult.matches(context, result)) {
-                return onResult.to();
-            }
-            if (edge instanceof Edge.Conditional cond && cond.matches(context)) {
-                return null;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * A skipped node takes the result-based transition it took when it ran:
-     * its result is no longer there for an {@link Edge.OnResult} to test.
-     */
-    private List<String> successorsOfSkipped(String node, AgentContext context, Map<String, String> routes) {
-        String recorded = routes.get(node);
-        if (recorded != null && nodes.containsKey(recorded)) {
-            return List.of(recorded);
-        }
-        return nextNodes(node, context, null);
     }
 
     /** Another caller took this run over: stop here instead of advancing it a second time. */
@@ -1154,131 +883,12 @@ public final class AgentGraph implements Agent {
         log.warn("graph.checkpoint.conflict: graph={} node={}", name, node);
         AgentError err = AgentError.of(node, conflict);
         recorder.error(node, conflict.getMessage());
-        notifyError(node, err);
+        dispatcher.notifyError(node, err);
         AgentResult failed = AgentResult.failed(err);
         recorder.complete("failed at " + node);
-        notifyGraphComplete(failed);
+        dispatcher.notifyGraphComplete(failed);
         return failed;
     }
-
-    private void deleteCheckpoint(CheckpointStore store, String runId, long revision) {
-        if (exclusiveResume) {
-            // The checkpoint of a run in exclusive mode is there for as long as
-            // the run lasts: gone, or at another revision, means another caller has it.
-            Checkpoint stored = store.load(runId).orElse(null);
-            if (stored == null || stored.revision() != revision) {
-                throw new CheckpointConflictException(runId, revision);
-            }
-        }
-        store.delete(runId);
-    }
-
-    /**
-     * The first checkpoint of a run. In exclusive mode a run id that already
-     * has one is refused: starting over would hide a run that is paused, still
-     * executing, or in doubt.
-     */
-    private Checkpoint startCheckpoint(CheckpointStore store, Checkpoint checkpoint) {
-        if (!exclusiveResume) {
-            return saveCheckpoint(store, checkpoint);
-        }
-        if (store.load(checkpoint.runId()).isPresent()) {
-            throw new IllegalStateException("Run '" + checkpoint.runId() + "' already has a checkpoint:"
-                    + " resume it, or delete it from the store before starting it again");
-        }
-        Checkpoint first = checkpoint.withRevision(1L);
-        store.save(first);
-        notifyCheckpoint(first);
-        return first;
-    }
-
-    private void notifyCheckpoint(Checkpoint checkpoint) {
-        for (AgentListener l : listeners) {
-            try { l.onCheckpoint(name, checkpoint); }
-            catch (Exception e) { log.warn("Listener failed on checkpoint", e); }
-        }
-    }
-
-    private Checkpoint saveCheckpoint(CheckpointStore store, Checkpoint checkpoint) {
-        Checkpoint saved = checkpoint;
-        if (exclusiveResume) {
-            saved = store.saveIfUnchanged(checkpoint);
-        }
-        else {
-            store.save(checkpoint);
-        }
-        notifyCheckpoint(saved);
-        return saved;
-    }
-
-    private void notifyToolCalls(String node, AgentResult result) {
-        for (io.github.datallmhub.agentflow4j.core.ToolCallRecord call : result.toolCalls()) {
-            for (AgentListener l : listeners) {
-                try { l.onToolCall(name, node, call); }
-                catch (Exception e) { log.warn("Listener failed on tool call", e); }
-            }
-        }
-    }
-
-    private void notifyApprovalRequired(ApprovalRequest request) {
-        for (AgentListener l : listeners) {
-            try { l.onApprovalRequired(name, request); }
-            catch (Exception e) { log.warn("Listener failed on approval required", e); }
-        }
-    }
-
-    private void notifyApprovalGranted(ApprovalGrant grant) {
-        for (AgentListener l : listeners) {
-            try { l.onApprovalGranted(name, grant); }
-            catch (Exception e) { log.warn("Listener failed on approval granted", e); }
-        }
-    }
-
-    private void notifyBudgetExceeded(String node, InterruptRequest interrupt) {
-        for (AgentListener l : listeners) {
-            try { l.onBudgetExceeded(name, node, interrupt); }
-            catch (Exception e) { log.warn("Listener failed on budget exceeded", e); }
-        }
-    }
-
-    private void notifyEnter(String node, AgentContext context) {
-        for (AgentListener l : listeners) {
-            try { l.onNodeEnter(name, node, context); }
-            catch (Exception e) { log.warn("Listener failed on enter", e); }
-        }
-    }
-
-    private void notifyExit(String node, AgentResult result, long duration) {
-        for (AgentListener l : listeners) {
-            try { l.onNodeExit(name, node, result, duration); }
-            catch (Exception e) { log.warn("Listener failed on exit", e); }
-        }
-    }
-
-    private void notifyError(String node, AgentError error) {
-        log.error("graph.error: graph={} node={}", name, node, error.cause());
-        for (AgentListener l : listeners) {
-            try { l.onNodeError(name, node, error); }
-            catch (Exception e) { log.warn("Listener failed on error", e); }
-        }
-    }
-
-    private void notifyTransition(String from, String to) {
-        log.info("graph.transition: graph={} from={} to={}", name, from, to);
-        for (AgentListener l : listeners) {
-            try { l.onTransition(name, from, to); }
-            catch (Exception e) { log.warn("Listener failed on transition", e); }
-        }
-    }
-
-    private void notifyGraphComplete(AgentResult result) {
-        for (AgentListener l : listeners) {
-            try { l.onGraphComplete(name, result); }
-            catch (Exception e) { log.warn("Listener failed on graph complete", e); }
-        }
-    }
-
-    private record NodeOutcome(AgentResult result, long durationNanos) {}
 
     public static final class Builder {
         private String name = "agent-graph";
