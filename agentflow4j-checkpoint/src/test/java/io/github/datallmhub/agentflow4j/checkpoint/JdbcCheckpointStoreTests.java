@@ -51,6 +51,110 @@ class JdbcCheckpointStoreTests {
     }
 
     @Test
+    void aConditionalSaveMovesTheRevisionAndRefusesAStaleOne() {
+        Checkpoint read = new Checkpoint("run-c", "plan", AgentContext.empty(), 0, null);
+        assertThatThrownBy(() -> store.saveIfUnchanged(read))
+                .isInstanceOf(io.github.datallmhub.agentflow4j.graph.CheckpointConflictException.class);
+        store.save(read);
+
+        Checkpoint saved = store.saveIfUnchanged(read);
+
+        assertThat(saved.revision()).isEqualTo(1);
+        assertThat(store.load("run-c").orElseThrow().revision()).isEqualTo(1);
+        assertThatThrownBy(() -> store.saveIfUnchanged(read))
+                .isInstanceOf(io.github.datallmhub.agentflow4j.graph.CheckpointConflictException.class);
+        assertThat(store.saveIfUnchanged(saved).revision()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT revision FROM agent_checkpoint WHERE run_id = ?",
+                Long.class, "run-c")).isEqualTo(2L);
+    }
+
+    @Test
+    void ofSeveralCallersSavingFromTheSameRevisionOneGetsThrough() throws Exception {
+        int callers = 8;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(callers);
+        try {
+            for (int round = 0; round < 20; round++) {
+                String runId = "run-race-" + round;
+                Checkpoint read = new Checkpoint(runId, "plan", AgentContext.empty(), 0, null);
+                store.save(read);
+                java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+                List<java.util.concurrent.Future<Boolean>> saves = new java.util.ArrayList<>();
+                for (int i = 0; i < callers; i++) {
+                    saves.add(pool.submit(() -> {
+                        start.await();
+                        try {
+                            store.saveIfUnchanged(read);
+                            return true;
+                        }
+                        catch (io.github.datallmhub.agentflow4j.graph.CheckpointConflictException conflict) {
+                            return false;
+                        }
+                    }));
+                }
+                start.countDown();
+                int through = 0;
+                for (java.util.concurrent.Future<Boolean> save : saves) {
+                    if (save.get(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                        through++;
+                    }
+                }
+                assertThat(through).isEqualTo(1);
+                assertThat(store.load(runId).orElseThrow().revision()).isEqualTo(1);
+            }
+        }
+        finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void concurrentFirstSavesOfARunAllSucceed() throws Exception {
+        int callers = 8;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(callers);
+        try {
+            for (int round = 0; round < 20; round++) {
+                Checkpoint cp = new Checkpoint("run-first-" + round, "plan", AgentContext.empty(), 0, null);
+                java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+                List<java.util.concurrent.Future<?>> saves = new java.util.ArrayList<>();
+                for (int i = 0; i < callers; i++) {
+                    saves.add(pool.submit(() -> {
+                        start.await();
+                        store.save(cp);
+                        return null;
+                    }));
+                }
+                start.countDown();
+                for (java.util.concurrent.Future<?> save : saves) {
+                    save.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                }
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_checkpoint WHERE run_id = ?",
+                        Integer.class, cp.runId())).isEqualTo(1);
+            }
+        }
+        finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void aTableCreatedBefore12StillSavesButCannotSaveConditionally() {
+        jdbc.execute("CREATE TABLE legacy_checkpoint ("
+                + "run_id VARCHAR(128) PRIMARY KEY, payload CLOB NOT NULL, checkpoint_version INT NOT NULL,"
+                + "created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL)");
+        JdbcCheckpointStore legacy = new JdbcCheckpointStore(jdbc, txManager,
+                new JacksonCheckpointCodec(new StateTypeRegistry()), "legacy_checkpoint");
+        Checkpoint cp = new Checkpoint("run-l", "plan", AgentContext.empty(), 0, null);
+
+        legacy.save(cp);
+        legacy.save(cp);
+
+        assertThat(legacy.load("run-l")).isPresent();
+        assertThatThrownBy(() -> legacy.saveIfUnchanged(cp))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ALTER TABLE legacy_checkpoint ADD COLUMN revision");
+    }
+
+    @Test
     void saveAndLoadRoundTripsCheckpoint() {
         AgentContext ctx = AgentContext.empty()
                 .withMessages(List.of(new UserMessage("hi")))
