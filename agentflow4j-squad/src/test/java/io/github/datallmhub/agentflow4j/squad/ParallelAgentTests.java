@@ -68,6 +68,36 @@ class ParallelAgentTests {
     }
 
     @Test
+    void defaultCombinerReportsAFailedBranchInsteadOfAPartialAnswer() {
+        ParallelAgent parallel = ParallelAgent.builder()
+                .branch("ok", ctx -> AgentResult.builder().text("ok").usage(AgentUsage.of(10, 5)).build())
+                .branch("bad", ctx -> { throw new IllegalStateException("boom"); })
+                .build();
+
+        AgentResult r = parallel.execute(AgentContext.of("go"));
+
+        assertThat(r.hasError()).isTrue();
+        assertThat(r.completed()).isFalse();
+        assertThat(r.error().nodeName()).isEqualTo("bad");
+        assertThat(r.error().cause()).hasMessage("boom");
+        assertThat(r.usage()).isEqualTo(new AgentUsage(10, 5, 15));
+    }
+
+    @Test
+    void defaultCombinerPassesOnABranchInterrupt() {
+        ParallelAgent parallel = ParallelAgent.builder()
+                .branch("ok", ctx -> AgentResult.ofText("ok"))
+                .branch("waiting", ctx -> AgentResult.interrupted("needs.human"))
+                .build();
+
+        AgentResult r = parallel.execute(AgentContext.of("go"));
+
+        assertThat(r.isInterrupted()).isTrue();
+        assertThat(r.completed()).isFalse();
+        assertThat(r.interrupt().reason()).isEqualTo("needs.human");
+    }
+
+    @Test
     void combinerSumsUsageAcrossBranches() {
         ParallelAgent parallel = ParallelAgent.builder()
                 .branch("a", ctx -> AgentResult.builder()
