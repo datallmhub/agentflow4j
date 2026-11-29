@@ -63,6 +63,31 @@ What happens:
 - `dispatch` runs with the state restored from the checkpoint (`ROUTE=team-A`)
 - on success, the checkpoint is **deleted** automatically
 
+## One caller at a time
+
+By default nothing stops two callers from resuming the same run: a double click on an approval link runs the node twice, and a run that died in the middle of a node is rerun from that node. Turn on `exclusiveResume` to get the opposite:
+
+```java
+AgentGraph graph = AgentGraph.builder()
+        // nodes, edges, approvalGate ...
+        .checkpointStore(store)
+        .exclusiveResume(true)
+        .build();
+```
+
+- **One resume wins.** `resume(runId, ...)` first claims the run in the store. A second call for the same run fails with `RunInDoubtException` or `CheckpointConflictException` before any node runs.
+- **A run that stopped mid-node waits for you.** After a crash or a failed node, the graph cannot know whether the side effect of that node happened. `resume(runId)` fails with `RunInDoubtException`, which names the nodes concerned. Once you have checked, `resume(runId, ResumeOptions.none().takingOver())` runs them again.
+- **A run id is in use once at a time.** `invoke` with a run id that already has a checkpoint fails: resume that run, or delete its checkpoint first.
+- **A caller that lost the run stops.** If a run is taken over while its first owner is still alive, the next checkpoint of that owner is refused and its run ends with a `CheckpointConflictException` instead of advancing a second time.
+
+The claim is atomic on `InMemoryCheckpointStore` and `JdbcCheckpointStore`. The JDBC store needs a `revision` column: `createTableIfMissing()` creates it, and on a table created before 1.2 you add it once:
+
+```sql
+ALTER TABLE agent_checkpoint ADD COLUMN revision BIGINT DEFAULT 0 NOT NULL;
+```
+
+On `RedisCheckpointStore` the check and the save are two steps, so two callers arriving at the same instant can still both get through. `exclusiveResume` is marked `@Experimental`: its API may change in a minor release.
+
 ## The three failure modes, handled
 
 | Failure | Behaviour |

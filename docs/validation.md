@@ -65,9 +65,9 @@ The run then fails instead of running the tool: [`ToolResolutionFallbackTests`][
 
 ### G-06. A rerun does not repeat a node that already ran
 
-**Checked by test.** [`AgentGraphRejectionTests`][graph-tests]`.rejectionReroutesWithoutReplayingSideEffects` and `.invalidatingANodeMakesItRunAgain`.
+**Checked by test.** [`AgentGraphRejectionTests`][graph-tests]`.rejectionReroutesWithoutReplayingSideEffects` and `.invalidatingANodeMakesItRunAgain`. A skipped node still takes the transition its result chose when it ran: `.aSkippedNodeTakesTheResultBasedTransitionItTookWhenItRan`.
 
-**Limit.** The protection is per node. A node that crashes halfway through its own side effect is not covered: making one node idempotent is still the node's job.
+**Limit.** The protection is per node. A node that crashes halfway through its own side effect is not covered: making one node idempotent is still the node's job. By default such a run is rerun from that node; with `exclusiveResume` it waits for a decision instead, see G-11.
 
 ### G-07. Two branches cannot silently overwrite each other
 
@@ -92,6 +92,12 @@ The run then fails instead of running the tool: [`ToolResolutionFallbackTests`][
 **Checked against a stand-in.** [`CheckpointResumeE2ETests`][checkpoint-tests]`.jdbcStoreSurvivesInterruptAndResume` and `.redisStoreSurvivesInterruptAndResume` pause a run, build a new graph over the same store and resume it.
 
 **Limit.** The JDBC test runs on in-memory H2 and the Redis test on a mocked client. Neither PostgreSQL, MySQL nor a real Redis is exercised in this repository, and no test kills an actual process.
+
+### G-11. With `exclusiveResume`, one caller at a time resumes a run
+
+**Checked by test.** [`AgentGraphExclusiveResumeTests`][graph-tests]`.aSecondResumeWhileTheFirstIsRunningIsRefused`, `.ofSeveralSimultaneousResumesOneRunsTheNode`, `.aRunThatStoppedMidNodeIsInDoubtUntilTakenOver` and `.aCallerThatLostTheRunStopsBeforeTheNextNode`. Over the JDBC store, with one graph per caller as separate instances would have: [`ExclusiveResumeJdbcTests`][checkpoint-tests]`.ofSeveralInstancesResumingTheSameRunOneRunsTheNode`.
+
+**Limit.** It is off by default: without `exclusiveResume(true)`, two `resume` calls for the same paused run each run the node, and a run that stopped in the middle of a node is rerun. The claim is atomic on the in-memory store and on the JDBC store, which is tested on H2 only and needs the `revision` column. On the Redis store, and on a custom store that does not override `saveIfUnchanged`, the check and the save are two steps: two callers arriving at the same instant can both get through. A caller that lost the run finishes the node it was executing before it finds out. The API is `@Experimental`.
 
 ## Compatibility
 
