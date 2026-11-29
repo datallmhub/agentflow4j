@@ -49,6 +49,7 @@
         <module>agentflow4j-starter</module>
         <module>agentflow4j-playground</module>
         <module>agentflow4j-samples</module>
+        <module>agentflow4j-benchmarks</module>
     </modules>
 
     <properties>
@@ -312,6 +313,7 @@
                         <configuration>
                             <excludeArtifacts>
                                 <excludeArtifact>agentflow4j-samples</excludeArtifact>
+                                <excludeArtifact>agentflow4j-benchmarks</excludeArtifact>
                             </excludeArtifacts>
                         </configuration>
                     </plugin>

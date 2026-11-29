@@ -80,13 +80,13 @@ AgentGraph graph = AgentGraph.builder()
 - **A run id is in use once at a time.** `invoke` with a run id that already has a checkpoint fails: resume that run, or delete its checkpoint first.
 - **A caller that lost the run stops.** If a run is taken over while its first owner is still alive, the next checkpoint of that owner is refused and its run ends with a `CheckpointConflictException` instead of advancing a second time.
 
-The claim is atomic on `InMemoryCheckpointStore` and `JdbcCheckpointStore`. The JDBC store needs a `revision` column: `createTableIfMissing()` creates it, and on a table created before 1.2 you add it once:
+The claim is atomic on the three built-in stores. The JDBC store needs a `revision` column: `createTableIfMissing()` creates it, and on a table created before 1.2 you add it once:
 
 ```sql
 ALTER TABLE agent_checkpoint ADD COLUMN revision BIGINT DEFAULT 0 NOT NULL;
 ```
 
-On `RedisCheckpointStore` the check and the save are two steps, so two callers arriving at the same instant can still both get through. `exclusiveResume` is marked `@Experimental`: its API may change in a minor release.
+A store of your own gets the same guarantee by overriding `saveIfUnchanged`; without it the check and the save are two steps, and two callers arriving at the same instant can still both get through. `exclusiveResume` is marked `@Experimental`: its API may change in a minor release.
 
 ## The three failure modes, handled
 
