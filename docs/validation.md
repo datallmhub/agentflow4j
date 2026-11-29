@@ -96,7 +96,7 @@ The test names below link to the source. `graph`, `squad` and `checkpoint` are t
 
 ## The numbers behind this page
 
-- 330 automated tests in the ten published modules, run on every build.
+- More than 330 automated tests in the ten published modules, run on every build.
 - The build fails under 80% line coverage, measured per module with JaCoCo. The playground and the samples are exempt.
 
 ## What is not validated

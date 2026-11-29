@@ -83,7 +83,7 @@ commits as long as each one is self-contained.
 
 Open an issue with:
 
-- the version (`v0.4.x`),
+- the version (`v1.1.x`),
 - a minimal reproducer (a short `main()` is ideal — the smoke-test pattern in
   the consumer-test demo works well),
 - the observed vs. expected behaviour.
