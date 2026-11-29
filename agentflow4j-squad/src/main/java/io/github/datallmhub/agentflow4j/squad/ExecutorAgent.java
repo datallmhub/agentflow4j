@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.datallmhub.agentflow4j.core.Agent;
 import io.github.datallmhub.agentflow4j.core.AgentContext;
@@ -112,13 +113,24 @@ public final class ExecutorAgent implements Agent {
     @Override
     public Flux<AgentEvent> executeStream(AgentContext context) {
         StringBuilder buffer = new StringBuilder();
+        AtomicReference<AgentUsage> usage = new AtomicReference<>();
         Sinks.Many<AgentEvent> toolEvents = Sinks.many().multicast().onBackpressureBuffer();
         ToolCallCollector collector = new ToolCallCollector(evt -> toolEvents.tryEmitNext(evt));
         Flux<AgentEvent> tokens = buildSpec(context, collector).stream()
-                .content()
-                .map(chunk -> {
-                    buffer.append(chunk);
-                    return (AgentEvent) AgentEvent.token(chunk);
+                .chatResponse()
+                .<AgentEvent>handle((chunk, sink) -> {
+                    // Providers report usage on the last chunk, or cumulatively on each one.
+                    AgentUsage reported = extractUsage(chunk);
+                    if (reported != null && (usage.get() == null || reported.totalTokens() > 0)) {
+                        usage.set(reported);
+                    }
+                    String text = chunk.getResult() != null && chunk.getResult().getOutput() != null
+                            ? chunk.getResult().getOutput().getText()
+                            : null;
+                    if (text != null && !text.isEmpty()) {
+                        buffer.append(text);
+                        sink.next(AgentEvent.token(text));
+                    }
                 })
                 .doOnTerminate(toolEvents::tryEmitComplete);
         Mono<AgentEvent> completion = Mono.fromSupplier(() -> AgentEvent.completed(
@@ -126,6 +138,7 @@ public final class ExecutorAgent implements Agent {
                         .text(buffer.toString())
                         .toolCalls(collector.snapshot())
                         .completed(true)
+                        .usage(usage.get())
                         .build()));
         return Flux.merge(tokens, toolEvents.asFlux()).concatWith(completion);
     }

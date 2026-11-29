@@ -107,7 +107,8 @@ class ExecutorAgentTests {
         when(spec.system(anyString())).thenReturn(spec);
         when(spec.messages(any(java.util.List.class))).thenReturn(spec);
         when(spec.stream()).thenReturn(streamSpec);
-        when(streamSpec.content()).thenReturn(Flux.just("hel", "lo"));
+        when(streamSpec.chatResponse()).thenReturn(Flux.just(
+                chatResponseWithUsage("hel", 0, 0), chatResponseWithUsage("lo", 12, 7)));
 
         ExecutorAgent agent = ExecutorAgent.builder()
                 .chatClient(chatClient)
@@ -118,7 +119,8 @@ class ExecutorAgentTests {
                 .expectNextMatches(e -> e instanceof AgentEvent.Token t && "hel".equals(t.chunk()))
                 .expectNextMatches(e -> e instanceof AgentEvent.Token t && "lo".equals(t.chunk()))
                 .expectNextMatches(e -> e instanceof AgentEvent.Completed c
-                        && "hello".equals(c.result().text()))
+                        && "hello".equals(c.result().text())
+                        && new AgentUsage(12, 7, 19).equals(c.result().usage()))
                 .verifyComplete();
     }
 
