@@ -66,6 +66,10 @@ final class RunRecorder {
         record(RunEventType.APPROVAL_REQUIRED, node, reason, 0L);
     }
 
+    void approvalGranted(String node, @Nullable String approver) {
+        record(RunEventType.APPROVAL_GRANTED, node, approver == null ? "approved" : "approved by " + approver, 0L);
+    }
+
     void budgetExceeded(String node, String detail) {
         record(RunEventType.BUDGET_EXCEEDED, node, detail, 0L);
     }

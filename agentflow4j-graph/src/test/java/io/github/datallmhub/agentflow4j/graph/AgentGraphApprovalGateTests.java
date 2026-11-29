@@ -17,6 +17,102 @@ class AgentGraphApprovalGateTests {
             .completed(true)
             .build();
 
+    private static AgentGraph.Builder gatedTransfer(AtomicInteger transfers, InMemoryCheckpointStore store) {
+        return AgentGraph.builder()
+                .addNode("payment.transfer", ctx -> {
+                    transfers.incrementAndGet();
+                    return AgentResult.ofText("transferred");
+                })
+                .approvalGate(ApprovalGate.requireFor("payment.transfer"))
+                .checkpointStore(store);
+    }
+
+    @Test
+    void aVerifierThatRefusesKeepsTheRunPaused() {
+        AtomicInteger transfers = new AtomicInteger();
+        InMemoryCheckpointStore store = new InMemoryCheckpointStore();
+        AgentGraph graph = gatedTransfer(transfers, store)
+                .approvalVerifier(grant -> {
+                    if (!"alice".equals(grant.approver())) {
+                        throw new SecurityException(grant.approver() + " may not approve " + grant.nodeName());
+                    }
+                })
+                .build();
+        graph.invoke(AgentContext.of("transfer 500"), RunOptions.ofRunId("run-v"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> graph.resume("run-v",
+                        ResumeOptions.ofApproval("payment.transfer").approvedBy("mallory")))
+                .isInstanceOf(SecurityException.class)
+                .hasMessage("mallory may not approve payment.transfer");
+
+        assertThat(transfers).hasValue(0);
+        assertThat(store.load("run-v").orElseThrow().isInterrupted()).isTrue();
+
+        AgentResult approved = graph.resume("run-v",
+                ResumeOptions.ofApproval("payment.transfer").approvedBy("alice"));
+        assertThat(approved.text()).isEqualTo("transferred");
+        assertThat(transfers).hasValue(1);
+    }
+
+    @Test
+    void anApprovalIsRecordedWithItsApprover() {
+        java.util.List<ApprovalGrant> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        AgentGraph graph = gatedTransfer(new AtomicInteger(), new InMemoryCheckpointStore())
+                .runLog(new InMemoryRunLogStore())
+                .listener(new AgentListener() {
+                    @Override
+                    public void onApprovalGranted(String graphName, ApprovalGrant grant) {
+                        seen.add(grant);
+                    }
+                })
+                .build();
+        graph.invoke(AgentContext.of("transfer 500"), RunOptions.ofRunId("run-a"));
+
+        graph.resume("run-a", ResumeOptions.ofApproval("payment.transfer").approvedBy("alice"));
+
+        assertThat(seen).containsExactly(new ApprovalGrant("run-a", "payment.transfer", "alice"));
+        assertThat(graph.runLog("run-a").stream()
+                .filter(e -> e.type() == RunEventType.APPROVAL_GRANTED)
+                .map(e -> e.node() + ": " + e.detail()))
+                .containsExactly("payment.transfer: approved by alice");
+    }
+
+    @Test
+    void withAVerifierANodeCannotWriteTheApprovalMarker() {
+        AtomicInteger guardedCalls = new AtomicInteger();
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("prepare", GRANTS_ITSELF_THE_APPROVAL)
+                .addNode("payment.transfer", ctx -> {
+                    guardedCalls.incrementAndGet();
+                    return AgentResult.ofText("transferred");
+                })
+                .addEdge("prepare", "payment.transfer")
+                .approvalGate(ApprovalGate.requireFor("payment.transfer"))
+                .approvalVerifier(grant -> { })
+                .build();
+
+        AgentResult result = graph.invoke(AgentContext.of("transfer 500"));
+
+        assertThat(guardedCalls).hasValue(0);
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.error().cause()).isInstanceOf(StatePolicyViolation.class);
+    }
+
+    @Test
+    void withAVerifierAMarkerInTheStartingContextIsIgnored() {
+        AtomicInteger transfers = new AtomicInteger();
+        AgentGraph graph = gatedTransfer(transfers, new InMemoryCheckpointStore())
+                .approvalVerifier(grant -> { })
+                .build();
+        AgentContext preApproved = AgentContext.of("transfer 500")
+                .with(ApprovalGate.APPROVED_KEY, java.util.Set.of("payment.transfer"));
+
+        AgentResult result = graph.invoke(preApproved, RunOptions.ofRunId("run-p"));
+
+        assertThat(result.isInterrupted()).isTrue();
+        assertThat(transfers).hasValue(0);
+    }
+
     @Test
     void aNodeThatWritesTheApprovalMarkerOpensTheGate() {
         AtomicInteger guardedCalls = new AtomicInteger();

@@ -43,6 +43,8 @@ public final class AgentGraph implements Agent {
     @Nullable
     private final RunLogStore runLogStore;
     private final boolean exclusiveResume;
+    @Nullable
+    private final ApprovalVerifier approvalVerifier;
 
     private AgentGraph(Builder b) {
         this.name = b.name;
@@ -69,6 +71,7 @@ public final class AgentGraph implements Agent {
         this.checkpointStore = b.checkpointStore;
         this.runLogStore = b.runLogStore;
         this.exclusiveResume = b.exclusiveResume;
+        this.approvalVerifier = b.approvalVerifier;
 
         validate();
     }
@@ -137,13 +140,29 @@ public final class AgentGraph implements Agent {
         Objects.requireNonNull(initial, "initial");
         Objects.requireNonNull(options, "options");
         String runId = options.runId();
+        AgentContext start = withoutUnverifiedApprovals(initial);
         long revision = 0L;
         if (runId != null && checkpointStore != null) {
             revision = startCheckpoint(checkpointStore,
-                    new Checkpoint(runId, entryNode, initial, 0, null)).revision();
+                    new Checkpoint(runId, entryNode, start, 0, null)).revision();
         }
-        return run(initial, List.of(entryNode), 0, runId, deadline(options.timeout()),
-                Set.of(), Map.of(), revision);
+        return run(start, List.of(entryNode), 0, runId, deadline(options.timeout()),
+                Set.of(), Map.of(), revision, recorderFor(runId));
+    }
+
+    private RunRecorder recorderFor(@Nullable String runId) {
+        return RunRecorder.forRun(runId != null ? runId : java.util.UUID.randomUUID().toString(), runLogStore);
+    }
+
+    /**
+     * With an {@link ApprovalVerifier}, approvals come from {@code resume}
+     * alone: a marker the caller put in the starting context is dropped.
+     */
+    private AgentContext withoutUnverifiedApprovals(AgentContext context) {
+        if (approvalVerifier == null || !context.state().contains(ApprovalGate.APPROVED_KEY)) {
+            return context;
+        }
+        return context.withState(context.state().remove(ApprovalGate.APPROVED_KEY));
     }
 
     @Override
@@ -179,15 +198,30 @@ public final class AgentGraph implements Agent {
         Checkpoint cp = requireCheckpointStore().load(runId)
                 .orElseThrow(() -> new IllegalStateException(
                         "No checkpoint found for runId=" + runId));
-        if (exclusiveResume) {
-            if (!cp.isInterrupted() && !options.takeOver()) {
-                throw new RunInDoubtException(runId, cp.nextNodes());
+        if (exclusiveResume && !cp.isInterrupted() && !options.takeOver()) {
+            throw new RunInDoubtException(runId, cp.nextNodes());
+        }
+        List<ApprovalGrant> grants = new ArrayList<>();
+        for (String approved : options.approvedNodes()) {
+            ApprovalGrant grant = new ApprovalGrant(runId, approved, options.approver());
+            if (approvalVerifier != null) {
+                // A refusal is thrown from here: nothing is claimed, marked or run.
+                approvalVerifier.verify(grant);
             }
+            grants.add(grant);
+        }
+        if (exclusiveResume) {
             // Written before anything executes: it marks the run as executing
             // and moves its revision, so a second caller cannot get through.
             cp = saveCheckpoint(requireCheckpointStore(), new Checkpoint(cp.runId(), cp.nextNodes(),
                     cp.context(), cp.iterations(), null, cp.completedNodes(), cp.resultRoutes(),
                     cp.revision()));
+        }
+        RunRecorder recorder = recorderFor(runId);
+        for (ApprovalGrant grant : grants) {
+            log.info("graph.approval.granted: graph={} node={}", name, grant.nodeName());
+            recorder.approvalGranted(grant.nodeName(), grant.approver());
+            notifyApprovalGranted(grant);
         }
         AgentContext context = cp.context();
         if (!options.approvedNodes().isEmpty()) {
@@ -223,7 +257,7 @@ public final class AgentGraph implements Agent {
             return AgentResult.interrupted(new InterruptRequest(reason, options.rejectedNodes()));
         }
         return run(context, frontier, cp.iterations(), runId, null, completed, cp.resultRoutes(),
-                cp.revision());
+                cp.revision(), recorder);
     }
 
     @Nullable
@@ -250,7 +284,7 @@ public final class AgentGraph implements Agent {
     private AgentResult run(AgentContext context, List<String> startFrontier,
                             int startIterations, @Nullable String runId,
                             @Nullable Long deadlineNanos, Set<String> alreadyCompleted,
-                            Map<String, String> startRoutes, long startRevision) {
+                            Map<String, String> startRoutes, long startRevision, RunRecorder recorder) {
         log.info("graph.start: graph={}", name);
         List<String> frontier = List.copyOf(startFrontier);
         // Nodes a previous attempt of this run completed. Each entry is consumed
@@ -264,8 +298,6 @@ public final class AgentGraph implements Agent {
         AgentResult lastResult = null;
         int iterations = startIterations;
         CheckpointStore store = checkpointStore;
-        RunRecorder recorder = RunRecorder.forRun(
-                runId != null ? runId : java.util.UUID.randomUUID().toString(), runLogStore);
 
         while (!frontier.isEmpty()) {
             String head = frontier.get(0);
@@ -663,11 +695,10 @@ public final class AgentGraph implements Agent {
             String runId = options.runId();
             Long deadlineNanos = deadline(options.timeout());
             CheckpointStore store = checkpointStore;
-            RunRecorder recorder = RunRecorder.forRun(
-                    runId != null ? runId : java.util.UUID.randomUUID().toString(), runLogStore);
+            RunRecorder recorder = recorderFor(runId);
             try {
                 log.info("graph.start: graph={}", name);
-                AgentContext context = initial;
+                AgentContext context = withoutUnverifiedApprovals(initial);
                 String currentNode = entryNode;
                 // Streaming visits branches one after another: a single ordered
                 // event stream cannot interleave concurrent nodes.
@@ -678,7 +709,7 @@ public final class AgentGraph implements Agent {
                 long revision = 0L;
                 if (runId != null && store != null) {
                     revision = startCheckpoint(store,
-                            new Checkpoint(runId, entryNode, initial, 0, null)).revision();
+                            new Checkpoint(runId, entryNode, context, 0, null)).revision();
                 }
 
                 while (currentNode != null) {
@@ -956,7 +987,19 @@ public final class AgentGraph implements Agent {
      * SKIP_NODE) decides what to do next.
      */
     private NodeOutcome enforceStatePolicy(String nodeName, NodeOutcome outcome) {
-        if (statePolicy == StatePolicy.ALLOW_ALL || outcome.result.hasError()) {
+        if (outcome.result.hasError()) {
+            return outcome;
+        }
+        if (approvalVerifier != null && outcome.result.stateUpdates().containsKey(ApprovalGate.APPROVED_KEY)) {
+            String reason = "an approval is given through resume, not written by a node";
+            log.warn("graph.state.deny: graph={} node={} key={} reason={}",
+                    name, nodeName, ApprovalGate.APPROVED_KEY.name(), reason);
+            return new NodeOutcome(
+                    AgentResult.failed(AgentError.of(nodeName, new StatePolicyViolation(ApprovalGate.APPROVED_KEY,
+                            outcome.result.stateUpdates().get(ApprovalGate.APPROVED_KEY), reason))),
+                    outcome.durationNanos);
+        }
+        if (statePolicy == StatePolicy.ALLOW_ALL) {
             return outcome;
         }
         for (Map.Entry<io.github.datallmhub.agentflow4j.core.StateKey<?>, Object> entry
@@ -1184,6 +1227,13 @@ public final class AgentGraph implements Agent {
         }
     }
 
+    private void notifyApprovalGranted(ApprovalGrant grant) {
+        for (AgentListener l : listeners) {
+            try { l.onApprovalGranted(name, grant); }
+            catch (Exception e) { log.warn("Listener failed on approval granted", e); }
+        }
+    }
+
     private void notifyBudgetExceeded(String node, InterruptRequest interrupt) {
         for (AgentListener l : listeners) {
             try { l.onBudgetExceeded(name, node, interrupt); }
@@ -1249,6 +1299,8 @@ public final class AgentGraph implements Agent {
         @Nullable
         private RunLogStore runLogStore;
         private boolean exclusiveResume;
+        @Nullable
+        private ApprovalVerifier approvalVerifier;
 
         public Builder name(String name) {
             this.name = Objects.requireNonNull(name, "name");
@@ -1318,6 +1370,17 @@ public final class AgentGraph implements Agent {
 
         public Builder approvalGate(ApprovalGate gate) {
             this.approvalGate = Objects.requireNonNull(gate, "gate");
+            return this;
+        }
+
+        /**
+         * Has every approval checked before {@code resume} applies it, and
+         * makes {@code resume} the only way to approve: see
+         * {@link ApprovalVerifier}.
+         */
+        @io.github.datallmhub.agentflow4j.core.Experimental
+        public Builder approvalVerifier(ApprovalVerifier verifier) {
+            this.approvalVerifier = Objects.requireNonNull(verifier, "verifier");
             return this;
         }
 

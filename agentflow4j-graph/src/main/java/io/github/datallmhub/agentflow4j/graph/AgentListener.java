@@ -31,6 +31,9 @@ public interface AgentListener {
     /** Called when an {@link ApprovalGate} pauses the run before {@code request.nodeName()}. */
     default void onApprovalRequired(String graphName, ApprovalRequest request) {}
 
+    /** Called when {@code resume} gives an approval, after any {@link ApprovalVerifier} accepted it. */
+    default void onApprovalGranted(String graphName, ApprovalGrant grant) {}
+
     /**
      * Called when a node is interrupted for exceeding its budget. The
      * interrupt payload is a {@link BudgetPolicy.Breach} when the

@@ -15,5 +15,7 @@ public enum RunEventType {
     APPROVAL_REQUIRED,
     BUDGET_EXCEEDED,
     STATE_DENIED,
-    GRAPH_COMPLETE
+    GRAPH_COMPLETE,
+    /** An approval given through {@code resume}; the detail names the approver when it is known. */
+    APPROVAL_GRANTED
 }
