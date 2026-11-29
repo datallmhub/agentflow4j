@@ -10,7 +10,7 @@ What AF4J guarantees, and how far each guarantee is proven. Every entry names th
 
 | Level | What it means |
 |---|---|
-| **Checked by test** | An automated test in this repository asserts the behaviour. It runs on every push and pull request, on JDK 17 and 21, and again against Spring AI 1.1 and 2.1. |
+| **Checked by test** | An automated test in this repository asserts the behaviour. It runs on every push and pull request, on JDK 17 and 21, and again against Spring AI 1.0 and 1.1. |
 | **Checked against a stand-in** | Tested, but against an in-memory or mocked dependency instead of the real one. |
 | **Documented, not tested** | Implemented and documented, with no dedicated test asserting it yet. |
 
@@ -88,11 +88,11 @@ The test names below link to the source. `graph`, `squad` and `checkpoint` are t
 
 | Spring AI | Spring Boot |
 |---|---|
-| 1.0.9 | 3.5 |
-| 1.1.8 | 3.5 |
 | 2.1.0 | 4.2 |
+| 1.1.8 | 3.5 |
+| 1.0.9 | 3.5 |
 
-**Limit.** Each line is checked by recompiling the source against it. The published jars are compiled against Spring AI 1.0.9, and a single jar has not been proven to run unchanged on the other two lines. The samples are only built on the baseline.
+**Limit.** Each line is checked by recompiling the source against it. The published jars are compiled against Spring AI 2.1.0, the first line of the table, and a single jar has not been proven to run unchanged on the other two lines. The samples are only built on the baseline.
 
 ## The numbers behind this page
 
