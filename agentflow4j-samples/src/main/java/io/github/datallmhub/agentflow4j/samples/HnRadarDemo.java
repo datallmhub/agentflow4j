@@ -12,8 +12,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.github.datallmhub.agentflow4j.core.Agent;
 import io.github.datallmhub.agentflow4j.core.AgentContext;
 import io.github.datallmhub.agentflow4j.core.AgentEvent;
@@ -147,13 +147,13 @@ public final class HnRadarDemo {
             List<Story> stories = new ArrayList<>();
             for (int i = 0; i < hits.size() && i < max; i++) {
                 JsonNode h = hits.get(i);
-                String title = h.path("title").asText(null);
+                String title = h.path("title").asString(null);
                 if (title == null || title.isBlank()) {
                     continue;
                 }
                 stories.add(new Story(
                         title,
-                        h.path("url").asText(""),
+                        h.path("url").asString(""),
                         h.path("points").asInt(0)));
             }
             return stories.toArray(new Story[0]);

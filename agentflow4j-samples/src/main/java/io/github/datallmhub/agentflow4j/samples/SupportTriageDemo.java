@@ -191,10 +191,10 @@ public class SupportTriageDemo {
             return null;
         }
         try {
-            MistralAiApi api = new MistralAiApi(key);
+            MistralAiApi api = MistralAiApi.builder().apiKey(key).build();
             MistralAiChatModel model = MistralAiChatModel.builder()
                     .mistralAiApi(api)
-                    .defaultOptions(MistralAiChatOptions.builder()
+                    .options(MistralAiChatOptions.builder()
                             .model("mistral-small-latest")
                             .temperature(0.3)
                             .build())
