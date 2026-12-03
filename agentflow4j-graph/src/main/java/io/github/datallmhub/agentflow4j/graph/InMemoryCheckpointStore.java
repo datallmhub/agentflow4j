@@ -16,6 +16,17 @@ public final class InMemoryCheckpointStore implements CheckpointStore {
     }
 
     @Override
+    public Checkpoint saveIfUnchanged(Checkpoint checkpoint) {
+        Objects.requireNonNull(checkpoint, "checkpoint");
+        return store.compute(checkpoint.runId(), (runId, stored) -> {
+            if (stored == null || stored.revision() != checkpoint.revision()) {
+                throw new CheckpointConflictException(runId, checkpoint.revision());
+            }
+            return checkpoint.withRevision(checkpoint.revision() + 1);
+        });
+    }
+
+    @Override
     public Optional<Checkpoint> load(String runId) {
         return Optional.ofNullable(store.get(Objects.requireNonNull(runId, "runId")));
     }

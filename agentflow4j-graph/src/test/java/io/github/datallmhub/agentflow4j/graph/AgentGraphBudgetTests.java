@@ -12,6 +12,42 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AgentGraphBudgetTests {
 
     @Test
+    void parallelBranchesShareTheRunBudget() {
+        AtomicInteger branchCalls = new AtomicInteger();
+        Agent branch = ctx -> {
+            branchCalls.incrementAndGet();
+            try {
+                // Long enough for the other branch to ask for its budget meanwhile.
+                Thread.sleep(150);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return AgentResult.ofText("done");
+        };
+        BudgetPolicy budget = BudgetPolicy.hierarchical(
+                BudgetLimits.run(1.0),
+                (node, ctx) -> "fork".equals(node) ? 0.0 : 0.7,
+                (node, result) -> "fork".equals(node) ? 0.0 : 0.7);
+
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("fork", ctx -> AgentResult.ofText("fork"))
+                .addNode("a", branch)
+                .addNode("b", branch)
+                .addEdge("fork", "a")
+                .addEdge("fork", "b")
+                .budgetPolicy(budget)
+                .build();
+
+        AgentResult result = graph.invoke(AgentContext.of("go"));
+
+        assertThat(branchCalls).hasValue(1);
+        assertThat(result.isInterrupted()).isTrue();
+        assertThat(result.interrupt().reason()).isEqualTo("budget.exceeded:RUN");
+        assertThat(budget.spent(BudgetPolicy.Scope.RUN, "a")).isEqualTo(0.7);
+    }
+
+    @Test
     void runBudgetStopsGraphAcrossNodes() {
         AtomicInteger aCalls = new AtomicInteger();
         AtomicInteger bCalls = new AtomicInteger();

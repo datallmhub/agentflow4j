@@ -41,7 +41,7 @@ Human approvals · Checkpoints · Budget controls · Tool policies · Durable ex
 
 ## Install
 
-AF4J is on [Maven Central](https://central.sonatype.com/artifact/io.github.datallmhub/agentflow4j-starter):
+AF4J is on [Maven Central](https://central.sonatype.com/artifact/io.github.datallmhub/agentflow4j-starter). It requires Java 17+, Spring Boot 4.2 and Spring AI 2.1:
 
 ```xml
 <dependency>
@@ -64,7 +64,7 @@ mvn install -DskipTests -q
 mvn -pl agentflow4j-samples exec:java
 ```
 
-Runs `SupportTriageDemo`: a governed multi-agent workflow with `ToolPolicy` and `ApprovalGate` active. No API key required.
+Runs `SupportTriageDemo`: a customer-support workflow that triages a ticket, routes it to a specialist agent, checks the draft against a policy and writes the reply. No API key required. For `ToolPolicy`, `ApprovalGate` and budgets at work, follow the [governed execution tutorial](tutorials/stop-your-agent-burning-money.md).
 
 ---
 

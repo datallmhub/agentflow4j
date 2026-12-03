@@ -43,6 +43,41 @@ class RedisCheckpointStoreTests {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aConditionalSaveRunsOneScriptWithTheExpectedRevisionAndTheTimeToLive() {
+        when(redis.execute(org.mockito.ArgumentMatchers.any(org.springframework.data.redis.core.script.RedisScript.class),
+                org.mockito.ArgumentMatchers.<String>anyList(), org.mockito.ArgumentMatchers.any(Object[].class)))
+                .thenReturn(1L);
+        RedisCheckpointStore store = new RedisCheckpointStore(redis, codec, "cp:", java.time.Duration.ofSeconds(30));
+        Checkpoint read = new Checkpoint("run-s", "plan", AgentContext.empty(), 0, null).withRevision(4);
+
+        Checkpoint saved = store.saveIfUnchanged(read);
+
+        assertThat(saved.revision()).isEqualTo(5);
+        ArgumentCaptor<List<String>> keys = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(redis).execute(org.mockito.ArgumentMatchers.any(org.springframework.data.redis.core.script.RedisScript.class),
+                keys.capture(), args.capture());
+        assertThat(keys.getValue()).containsExactly("cp:run-s");
+        assertThat(args.getValue()[0]).isEqualTo("4");
+        assertThat(args.getValue()[1].toString()).contains("\"revision\":5");
+        assertThat(args.getValue()[2]).isEqualTo("30000");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aConditionalSaveTheServerRefusesIsAConflict() {
+        when(redis.execute(org.mockito.ArgumentMatchers.any(org.springframework.data.redis.core.script.RedisScript.class),
+                org.mockito.ArgumentMatchers.<String>anyList(), org.mockito.ArgumentMatchers.any(Object[].class)))
+                .thenReturn(0L);
+        RedisCheckpointStore store = new RedisCheckpointStore(redis, codec);
+        Checkpoint read = new Checkpoint("run-s", "plan", AgentContext.empty(), 0, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.saveIfUnchanged(read))
+                .isInstanceOf(io.github.datallmhub.agentflow4j.graph.CheckpointConflictException.class);
+    }
+
+    @Test
     void saveWritesCodecPayloadUnderPrefixedKey() {
         RedisCheckpointStore store = new RedisCheckpointStore(redis, codec);
         AgentContext ctx = AgentContext.empty()

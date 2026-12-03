@@ -134,6 +134,34 @@ class CheckpointResumeE2ETests {
         assertThat(store.load(runId)).isEmpty();
     }
 
+    @Test
+    void redisStoreKeepsARunThatStoppedMidNodeInDoubt() {
+        CheckpointStore store = new RedisCheckpointStore(inMemoryRedis(), codec);
+        java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("plan", ctx -> AgentResult.ofText("planned"))
+                .addNode("charge", ctx -> {
+                    if (attempts.incrementAndGet() == 1) {
+                        throw new IllegalStateException("connection lost after the request was sent");
+                    }
+                    return AgentResult.ofText("charged");
+                })
+                .addEdge("plan", "charge")
+                .checkpointStore(store)
+                .exclusiveResume(true)
+                .build();
+
+        AgentResult failed = graph.invoke(AgentContext.of("ticket-42"), RunOptions.ofRunId("run-doubt"));
+
+        assertThat(failed.hasError()).isTrue();
+        assertThat(store.load("run-doubt").orElseThrow().revision()).isEqualTo(2);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> graph.resume("run-doubt"))
+                .isInstanceOf(io.github.datallmhub.agentflow4j.graph.RunInDoubtException.class);
+        assertThat(graph.resume("run-doubt", ResumeOptions.none().takingOver()).text()).isEqualTo("charged");
+        assertThat(attempts).hasValue(2);
+        assertThat(store.load("run-doubt")).isEmpty();
+    }
+
     private AgentGraph buildGraph(CheckpointStore store,
                                   MockAgent plan, MockAgent approve, MockAgent dispatch) {
         return AgentGraph.builder()
@@ -171,6 +199,23 @@ class CheckpointResumeE2ETests {
         }).when(valueOps).set(anyString(), anyString(), any(Duration.class));
 
         when(valueOps.get(any())).thenAnswer(inv -> kv.get(inv.getArgument(0).toString()));
+
+        // What the store's script does on a real server: replace the value only at the expected revision.
+        when(ops.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                org.mockito.ArgumentMatchers.<String>anyList(), any(Object[].class))).thenAnswer(inv -> {
+            String key = inv.<java.util.List<String>>getArgument(1).get(0);
+            long expected = Long.parseLong(inv.getArgument(2).toString());
+            String current = kv.get(key);
+            if (current == null) {
+                return 0L;
+            }
+            java.util.regex.Matcher revision = java.util.regex.Pattern.compile("\"revision\":(\\d+)").matcher(current);
+            if ((revision.find() ? Long.parseLong(revision.group(1)) : 0L) != expected) {
+                return 0L;
+            }
+            kv.put(key, inv.getArgument(3).toString());
+            return 1L;
+        });
 
         when(ops.delete(anyString())).thenAnswer(inv ->
                 kv.remove(inv.<String>getArgument(0)) != null);

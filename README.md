@@ -1,4 +1,4 @@
-# AF4J
+# AgentFlow4J (AF4J)
 
 **Build AI agents you can trust in production.**
 
@@ -25,7 +25,7 @@ Human approvals · Checkpoints · Budget controls · Tool policies · Durable ex
 [![GitHub stars](https://img.shields.io/github/stars/datallmhub/agentflow4j?style=social)](https://github.com/datallmhub/agentflow4j/stargazers)
 [![build](https://github.com/datallmhub/agentflow4j/actions/workflows/build.yml/badge.svg)](https://github.com/datallmhub/agentflow4j/actions)
 [![Java 17+](https://img.shields.io/badge/Java-17%2B-blue)](https://adoptium.net/)
-[![Spring AI](https://img.shields.io/badge/Spring%20AI-1.0-green)](https://docs.spring.io/spring-ai/reference/)
+[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1-green)](https://docs.spring.io/spring-ai/reference/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/datallmhub/agentflow4j)](https://github.com/datallmhub/agentflow4j/releases/latest)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.datallmhub/agentflow4j-starter)](https://central.sonatype.com/artifact/io.github.datallmhub/agentflow4j-starter)
@@ -39,6 +39,7 @@ Human approvals · Checkpoints · Budget controls · Tool policies · Durable ex
 ExecutorAgent analyst = ExecutorAgent.builder()
     .chatClient(chatClient)
     .systemPrompt("Analyse this request.")
+    .tools(search, fetch, refund)
     .toolPolicy(ToolPolicy.allowList("search", "fetch"))
     .build();
 
@@ -54,7 +55,7 @@ AgentResult result = graph.invoke(AgentContext.of("Process this refund request")
                                  RunOptions.ofRunId("refund-4521"));
 ```
 
-`ToolPolicy` restricts which tools the agent can call. `BudgetPolicy` caps spend at $0.50 per run. `ApprovalGate` pauses execution until a human approves. `CheckpointStore` persists graph state: `graph.resume("refund-4521", ResumeOptions.ofApproval("analyse"))` continues the run after the approval, or after a restart.
+`ToolPolicy` restricts which of the tools registered on the agent it can call. `BudgetPolicy` stops the run before a call that would take it past $0.50, judged on your cost estimate. `ApprovalGate` pauses execution until a human approves: who may approve is for your application to check, see [Approval gate](docs/approval-gate.md#who-approves). `CheckpointStore` persists graph state: `graph.resume("refund-4521", ResumeOptions.ofApproval("analyse"))` continues the run after the approval, or after a restart.
 
 ⭐ **Useful? [Star AF4J on GitHub](https://github.com/datallmhub/agentflow4j#top).** It takes one click, and it is how other Java teams find the project.
 
@@ -69,7 +70,7 @@ mvn install -DskipTests -q
 mvn -pl agentflow4j-samples exec:java
 ```
 
-Runs `SupportTriageDemo` by default: a governed multi-agent workflow with `ToolPolicy` and `ApprovalGate` active. No API key required; falls back to deterministic stubs, or calls Mistral when `MISTRAL_API_KEY` is set.
+Runs `SupportTriageDemo` by default: a customer-support workflow that triages a ticket, routes it to a specialist agent, checks the draft against a policy and writes the reply. No API key required: it falls back to deterministic stubs, or calls Mistral when `MISTRAL_API_KEY` is set. For `ToolPolicy`, `ApprovalGate` and budgets at work, follow the [governed execution tutorial](docs/tutorials/stop-your-agent-burning-money.md).
 
 See [all samples](docs/samples.md) to explore other demos.
 
@@ -98,6 +99,8 @@ Since **1.0** the public API of `agentflow4j-core`, `agentflow4j-graph`, `agentf
 ---
 
 ## 🛠 Installation
+
+Requires Java 17+, Spring Boot 4.2 and Spring AI 2.1. On Spring Boot 3.5 with Spring AI 1.0 or 1.1, use AF4J 1.0.2.
 
 ```xml
 <dependency>

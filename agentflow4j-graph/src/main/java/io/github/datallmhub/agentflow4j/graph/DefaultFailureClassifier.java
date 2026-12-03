@@ -130,7 +130,7 @@ final class DefaultFailureClassifier implements FailureClassifier {
                 }
             }
         }
-        catch (Throwable ignored) {
+        catch (ReflectiveOperationException | RuntimeException ignored) {
             // Reflection failure — the exception class doesn't expose headers
             // (or has a different shape). Best-effort: no retry-after hint.
         }

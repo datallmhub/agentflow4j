@@ -79,6 +79,8 @@ public final class JacksonCheckpointCodec implements CheckpointCodec {
                 cp.iterations(),
                 ir == null ? null : ir.reason(),
                 List.copyOf(cp.completedNodes()),
+                cp.resultRoutes().isEmpty() ? null : new java.util.TreeMap<>(cp.resultRoutes()),
+                cp.revision(),
                 messages,
                 state);
     }
@@ -112,7 +114,8 @@ public final class JacksonCheckpointCodec implements CheckpointCodec {
         }
         AgentContext ctx = AgentContext.empty().withMessages(messages).withState(bag);
         InterruptRequest ir = dto.interruptReason() == null ? null : InterruptRequest.of(dto.interruptReason());
-        return new Checkpoint(dto.runId(), dto.frontier(), ctx, dto.iterations(), ir, dto.completed());
+        return new Checkpoint(dto.runId(), dto.frontier(), ctx, dto.iterations(), ir, dto.completed(),
+                dto.routes(), dto.revisionOrZero());
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

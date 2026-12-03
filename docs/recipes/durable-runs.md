@@ -2,7 +2,9 @@
 
 The most common question about agent runtimes: *"what happens if a step fails in the middle?"*
 
-AF4J checkpoints after **every node**. If a step fails, the process crashes, or you deliberately pause for a human, you `resume(runId)` and execution continues **from the node that didn't finish** — the steps that already succeeded do not re-run (and their LLM calls aren't paid for again).
+AF4J checkpoints after **every step**: one node in a sequential run, or the group of branches that run in parallel. If a step fails, the process crashes, or you deliberately pause for a human, you `resume(runId)` and execution continues **from the step that didn't finish**: the steps that already succeeded do not re-run (and their LLM calls aren't paid for again).
+
+Two limits follow from this. Branches that were running in parallel when the process died all run again, including a branch that had already finished. And a node stopped halfway through its own side effect runs again from the start, so a node with a side effect should be idempotent (see G-06 in [Validation](../validation.md)).
 
 ## The store
 
@@ -62,6 +64,31 @@ What happens:
 - `approve` re-enters (it's the node that interrupted), now sees the human's message and proceeds
 - `dispatch` runs with the state restored from the checkpoint (`ROUTE=team-A`)
 - on success, the checkpoint is **deleted** automatically
+
+## One caller at a time
+
+By default nothing stops two callers from resuming the same run: a double click on an approval link runs the node twice, and a run that died in the middle of a node is rerun from that node. Turn on `exclusiveResume` to get the opposite:
+
+```java
+AgentGraph graph = AgentGraph.builder()
+        // nodes, edges, approvalGate ...
+        .checkpointStore(store)
+        .exclusiveResume(true)
+        .build();
+```
+
+- **One resume wins.** `resume(runId, ...)` first claims the run in the store. A second call for the same run fails with `RunInDoubtException` or `CheckpointConflictException` before any node runs.
+- **A run that stopped mid-node waits for you.** After a crash or a failed node, the graph cannot know whether the side effect of that node happened. `resume(runId)` fails with `RunInDoubtException`, which names the nodes concerned. Once you have checked, `resume(runId, ResumeOptions.none().takingOver())` runs them again.
+- **A run id is in use once at a time.** `invoke` with a run id that already has a checkpoint fails: resume that run, or delete its checkpoint first.
+- **A caller that lost the run stops.** If a run is taken over while its first owner is still alive, the next checkpoint of that owner is refused and its run ends with a `CheckpointConflictException` instead of advancing a second time.
+
+The claim is atomic on the three built-in stores. The JDBC store needs a `revision` column: `createTableIfMissing()` creates it, and on a table created before 1.2 you add it once:
+
+```sql
+ALTER TABLE agent_checkpoint ADD COLUMN revision BIGINT DEFAULT 0 NOT NULL;
+```
+
+A store of your own gets the same guarantee by overriding `saveIfUnchanged`; without it the check and the save are two steps, and two callers arriving at the same instant can still both get through. `exclusiveResume` is marked `@Experimental`: its API may change in a minor release.
 
 ## The three failure modes, handled
 

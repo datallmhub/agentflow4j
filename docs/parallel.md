@@ -76,3 +76,9 @@ A skipped node keeps the state of its first run, and `Edge.onResult` predicates 
 
 - A frontier is a barrier: the next frontier starts when every node of the current one has finished, so a slow branch delays the join even if another branch could already move on.
 - `maxIterations` counts frontiers, not nodes.
+
+## Branches and the timeout of a run
+
+A run started with `RunOptions.ofTimeout(...)` waits for the branches of a wave until that deadline and no longer. Branches that finished in time keep their result. The others are cancelled, which interrupts their thread, and the run fails with a timeout that names the node. A cancelled branch that was waiting to retry does not start another attempt.
+
+Cancellation is cooperative: a node that ignores the interruption keeps running in the background, and only its result is discarded. A node that runs alone, outside a parallel wave, stays on the thread of the caller: the timeout is checked when it returns.

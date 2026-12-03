@@ -61,6 +61,58 @@ ExecutorAgent agent = ExecutorAgent.builder()
 
 `.and(other)` returns a new policy that requires both checks to pass. The first denial short-circuits — useful when one of the rules is expensive.
 
+## Asking a human before a tool runs
+
+A policy can answer a third way: neither allow nor deny, but wait for an approval. It is optional: a policy that never returns `requireApproval` behaves as before.
+
+```java
+ExecutorAgent support = ExecutorAgent.builder()
+        .chatClient(chatClient)
+        .tools(lookupOrder, refundOrder)
+        .toolPolicy(ToolPolicy.requireApprovalFor("refund_order"))
+        .build();
+
+AgentResult paused = graph.invoke(context, RunOptions.ofRunId("run-42"));
+// paused.interrupt().reason()  -> "tool.approval.required:refund_order"
+// paused.interrupt().payload() -> ToolApprovalRequest: the tool, its arguments, the reason
+
+graph.resume("run-42", ResumeOptions.ofToolApproval("refund_order").approvedBy("alice"));
+```
+
+- The tool does not run. The call is not handed back to the model as a failure: the turn ends and the run pauses, with a checkpoint, like a node held by an [approval gate](approval-gate.md).
+- `requireApprovalWhen((tool, args) -> ..., reason)` holds back only the calls you select, a refund above an amount for instance.
+- Listeners get `onApprovalRequired` and `onApprovalGranted`, the run log gets both events, and an `ApprovalVerifier` is asked before a tool is approved, as for a node.
+- Composed with `and`, a denial wins over a request for approval.
+
+Three things to know. The approval is for the tool, for the rest of the run: later calls of that tool do not pause it again. On resume the node runs again from the start, so a tool that already ran earlier in the same turn runs a second time: keep such tools idempotent, or hold them back too. And the arguments shown to the approver go through the `ToolCallRedactor` of the agent.
+
+`requireApproval` and `ofToolApproval` are `@Experimental`: their API may change in a minor release.
+
+## Tools the policy does not see
+
+The policy wraps the tools registered on the `ExecutorAgent`. Tools declared on the `ChatClient` itself, with `defaultToolCallbacks` for example, were never wrapped: they skip the policy and the tool-call record. When a policy is set, the agent logs their names once. To refuse them instead:
+
+```java
+ExecutorAgent.builder()
+        .chatClient(chatClient)
+        .tools(lookupOrder)
+        .toolPolicy(ToolPolicy.allowList("lookup_order"))
+        .rejectUngovernedTools(true)
+        .build();
+```
+
+## Keeping secrets out of the record
+
+Every call is recorded with its arguments and its result. A `ToolCallRedactor` rewrites that record before it leaves the agent, in the result, to listeners and in stream events:
+
+```java
+ExecutorAgent.builder()
+        .toolCallRedactor(ToolCallRedactor.maskingArguments("password", "token", "iban")
+                .and(ToolCallRedactor.truncatingResult(500)))
+```
+
+The tool still receives its real arguments and the model its real result. Both options are `@Experimental`: their API may change in a minor release.
+
 ## Default behaviour
 
 The default policy on an `ExecutorAgent.Builder` is `ToolPolicy.ALLOW_ALL`. No wrapping happens, so there is **zero overhead** when a policy is not configured.

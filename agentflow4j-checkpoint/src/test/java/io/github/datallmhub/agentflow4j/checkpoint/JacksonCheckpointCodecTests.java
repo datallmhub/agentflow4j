@@ -96,6 +96,33 @@ class JacksonCheckpointCodecTests {
     }
 
     @Test
+    void roundTripKeepsTheResultRoutesAndTheRevision() {
+        JacksonCheckpointCodec codec = new JacksonCheckpointCodec(new StateTypeRegistry());
+        Checkpoint cp = new Checkpoint("r", java.util.List.of("pay"), AgentContext.empty(), 2, null,
+                java.util.Set.of("classify"), java.util.Map.of("classify", "audit"), 7L);
+
+        Checkpoint decoded = codec.decode(codec.encode(cp));
+
+        assertThat(decoded.resultRoutes()).containsExactly(java.util.Map.entry("classify", "audit"));
+        assertThat(decoded.revision()).isEqualTo(7L);
+        assertThat(decoded.completedNodes()).containsExactly("classify");
+    }
+
+    @Test
+    void aVersion3PayloadDecodesWithoutRoutesAtRevisionZero() {
+        JacksonCheckpointCodec codec = new JacksonCheckpointCodec(new StateTypeRegistry());
+        String v3 = "{\"version\":3,\"runId\":\"r\",\"nextNode\":\"pay\",\"nextNodes\":[\"pay\"],"
+                + "\"iterations\":2,\"completedNodes\":[\"classify\"],\"messages\":[],\"state\":[]}";
+
+        Checkpoint decoded = codec.decode(v3);
+
+        assertThat(decoded.nextNodes()).containsExactly("pay");
+        assertThat(decoded.completedNodes()).containsExactly("classify");
+        assertThat(decoded.resultRoutes()).isEmpty();
+        assertThat(decoded.revision()).isZero();
+    }
+
+    @Test
     void decodeFailsWhenVersionIsUnsupported() {
         StateTypeRegistry registry = new StateTypeRegistry();
         JacksonCheckpointCodec codec = new JacksonCheckpointCodec(registry);
@@ -134,6 +161,20 @@ class JacksonCheckpointCodecTests {
 
         Checkpoint decoded = codec.decode(codec.encode(new Checkpoint("run-1", "refund", ctx, 1, null)));
 
+        assertThat(decoded.context().get(ApprovalGate.APPROVED_KEY)).containsExactly("payment.transfer");
+    }
+
+    @Test
+    void approvedToolsSurviveRoundTripWithoutExplicitRegistration() {
+        JacksonCheckpointCodec codec = new JacksonCheckpointCodec(new StateTypeRegistry());
+        AgentContext ctx = AgentContext.of("go")
+                .with(io.github.datallmhub.agentflow4j.graph.ToolPolicy.APPROVED_TOOLS_KEY, java.util.Set.of("refund_order"))
+                .with(ApprovalGate.APPROVED_KEY, java.util.Set.of("payment.transfer"));
+
+        Checkpoint decoded = codec.decode(codec.encode(new Checkpoint("run-1", "refund", ctx, 1, null)));
+
+        assertThat(decoded.context().get(io.github.datallmhub.agentflow4j.graph.ToolPolicy.APPROVED_TOOLS_KEY))
+                .containsExactly("refund_order");
         assertThat(decoded.context().get(ApprovalGate.APPROVED_KEY)).containsExactly("payment.transfer");
     }
 }

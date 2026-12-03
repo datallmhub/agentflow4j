@@ -44,6 +44,7 @@ public final class ReActAgent implements Agent {
                 result = inner.execute(current);
             }
             catch (Throwable t) {
+                reactor.core.Exceptions.throwIfJvmFatal(t);
                 return AgentResult.failed(AgentError.of(name, t));
             }
 

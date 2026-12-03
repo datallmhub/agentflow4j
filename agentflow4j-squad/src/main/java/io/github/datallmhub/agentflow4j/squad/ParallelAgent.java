@@ -61,6 +61,7 @@ public final class ParallelAgent implements Agent {
                     try {
                         return branch.execute(context);
                     } catch (Throwable t) {
+                        reactor.core.Exceptions.throwIfJvmFatal(t);
                         return AgentResult.failed(AgentError.of(branchName, t));
                     }
                 }, pool));
@@ -92,14 +93,29 @@ public final class ParallelAgent implements Agent {
         AgentResult combine(AgentContext context, Map<String, AgentResult> branchResults);
     }
 
+    /**
+     * Joins the texts of the branches. A branch that failed or asked for an
+     * interrupt is not dropped: the combined result carries the first failure,
+     * or else the first interrupt, in declaration order, so the caller never
+     * reads a partial answer as a complete one.
+     */
     public static Combiner concatTexts(String separator) {
         Objects.requireNonNull(separator, "separator");
         return (ctx, results) -> {
             StringBuilder sb = new StringBuilder();
             AgentUsage totalUsage = null;
+            AgentResult failed = null;
+            AgentResult interrupted = null;
             boolean first = true;
             for (Map.Entry<String, AgentResult> e : results.entrySet()) {
-                String text = e.getValue().text();
+                AgentResult branch = e.getValue();
+                if (failed == null && branch.hasError()) {
+                    failed = branch;
+                }
+                if (interrupted == null && branch.isInterrupted()) {
+                    interrupted = branch;
+                }
+                String text = branch.text();
                 if (text != null && !text.isEmpty()) {
                     if (!first) {
                         sb.append(separator);
@@ -107,10 +123,17 @@ public final class ParallelAgent implements Agent {
                     sb.append(text);
                     first = false;
                 }
-                AgentUsage u = e.getValue().usage();
+                AgentUsage u = branch.usage();
                 if (u != null) {
                     totalUsage = totalUsage == null ? u : totalUsage.add(u);
                 }
+            }
+            if (failed != null) {
+                return AgentResult.builder().error(failed.error()).usage(totalUsage).completed(false).build();
+            }
+            if (interrupted != null) {
+                return AgentResult.builder().interrupt(interrupted.interrupt()).usage(totalUsage)
+                        .completed(false).build();
             }
             return AgentResult.builder()
                     .text(sb.toString())
