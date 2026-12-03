@@ -2,7 +2,9 @@
 
 The most common question about agent runtimes: *"what happens if a step fails in the middle?"*
 
-AF4J checkpoints after **every node**. If a step fails, the process crashes, or you deliberately pause for a human, you `resume(runId)` and execution continues **from the node that didn't finish** — the steps that already succeeded do not re-run (and their LLM calls aren't paid for again).
+AF4J checkpoints after **every step**: one node in a sequential run, or the group of branches that run in parallel. If a step fails, the process crashes, or you deliberately pause for a human, you `resume(runId)` and execution continues **from the step that didn't finish**: the steps that already succeeded do not re-run (and their LLM calls aren't paid for again).
+
+Two limits follow from this. Branches that were running in parallel when the process died all run again, including a branch that had already finished. And a node stopped halfway through its own side effect runs again from the start, so a node with a side effect should be idempotent (see G-06 in [Validation](../validation.md)).
 
 ## The store
 
