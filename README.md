@@ -1,4 +1,4 @@
-# AF4J
+# AgentFlow4J (AF4J)
 
 **Build AI agents you can trust in production.**
 
