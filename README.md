@@ -1,27 +1,5 @@
 # AgentFlow4J (AF4J)
 
-**Build AI agents you can trust in production.**
-
-AF4J is a framework and runtime for governed, stateful multi-agent systems on the JVM.
-
-Human approvals · Checkpoints · Budget controls · Tool policies · Durable execution
-
----
-
-## Why AF4J?
-
-- Build multi-agent workflows with explicit orchestration
-- Persist execution across failures and restarts
-- Add human approval where it matters
-- Control tool access and AI spend
-- Run natively on the JVM and Spring ecosystem
-
----
-
-<p align="center">
-<img width="1536" height="768" alt="AF4J: Build · Govern · Run" src="docs/images/hero.jpg" />
-</p>
-
 [![GitHub stars](https://img.shields.io/github/stars/datallmhub/agentflow4j?style=social)](https://github.com/datallmhub/agentflow4j/stargazers)
 [![build](https://github.com/datallmhub/agentflow4j/actions/workflows/build.yml/badge.svg)](https://github.com/datallmhub/agentflow4j/actions)
 [![Java 17+](https://img.shields.io/badge/Java-17%2B-blue)](https://adoptium.net/)
@@ -30,12 +8,18 @@ Human approvals · Checkpoints · Budget controls · Tool policies · Durable ex
 [![Release](https://img.shields.io/github/v/release/datallmhub/agentflow4j)](https://github.com/datallmhub/agentflow4j/releases/latest)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.datallmhub/agentflow4j-starter)](https://central.sonatype.com/artifact/io.github.datallmhub/agentflow4j-starter)
 
----
+AgentFlow4J is a Java library for running multi-agent workflows on top of Spring AI. You describe the workflow as a graph of agents, and the runtime handles the parts that usually get bolted on late: saving state so a run can pick up again after a crash, pausing until a person approves a step, limiting which tools an agent may call, and stopping a run before it spends more than you allowed.
 
-## ⚡ In 60 seconds
+It runs inside your Spring Boot application. There is no separate server to deploy or operate.
+
+<p align="center">
+<img width="1536" height="768" alt="AF4J: Build · Govern · Run" src="docs/images/hero.jpg" />
+</p>
+
+## A quick example
 
 ```java
-// Define your agents
+// An agent with three tools, allowed to call only two of them
 ExecutorAgent analyst = ExecutorAgent.builder()
     .chatClient(chatClient)
     .systemPrompt("Analyse this request.")
@@ -43,7 +27,7 @@ ExecutorAgent analyst = ExecutorAgent.builder()
     .toolPolicy(ToolPolicy.allowList("search", "fetch"))
     .build();
 
-// Compose a governed graph
+// One node, a spending cap, a human approval and checkpoints in a database
 AgentGraph graph = AgentGraph.builder()
     .addNode("analyse", analyst)
     .budgetPolicy(BudgetPolicy.hierarchical(BudgetLimits.run(0.50), estimator, meter))
@@ -55,13 +39,17 @@ AgentResult result = graph.invoke(AgentContext.of("Process this refund request")
                                  RunOptions.ofRunId("refund-4521"));
 ```
 
-`ToolPolicy` restricts which of the tools registered on the agent it can call. `BudgetPolicy` stops the run before a call that would take it past $0.50, judged on your cost estimate. `ApprovalGate` pauses execution until a human approves: who may approve is for your application to check, see [Approval gate](docs/approval-gate.md#who-approves). `CheckpointStore` persists graph state: `graph.resume("refund-4521", ResumeOptions.ofApproval("analyse"))` continues the run after the approval, or after a restart.
+The analyst has three tools registered, but the `ToolPolicy` only lets it call `search` and `fetch`. The `BudgetPolicy` stops the run before any call that would take it past $0.50, going by your own cost estimate. The `ApprovalGate` pauses the run before `analyse` until someone approves it, and since the state is checkpointed, that can happen an hour later or after a restart:
 
-⭐ **Useful? [Star AF4J on GitHub](https://github.com/datallmhub/agentflow4j#top).** It takes one click, and it is how other Java teams find the project.
+```java
+graph.resume("refund-4521", ResumeOptions.ofApproval("analyse"));
+```
 
----
+AF4J does not decide who is allowed to approve. That check stays in your application, as explained in [Approval gate](docs/approval-gate.md#who-approves).
 
-## 🚀 Try the demo in 5 minutes
+If AF4J is useful to you, [a star on GitHub](https://github.com/datallmhub/agentflow4j#top) helps other Java teams find it.
+
+## Try the demo
 
 ```bash
 git clone https://github.com/datallmhub/agentflow4j.git
@@ -70,37 +58,31 @@ mvn install -DskipTests -q
 mvn -pl agentflow4j-samples exec:java
 ```
 
-Runs `SupportTriageDemo` by default: a customer-support workflow that triages a ticket, routes it to a specialist agent, checks the draft against a policy and writes the reply. No API key required: it falls back to deterministic stubs, or calls Mistral when `MISTRAL_API_KEY` is set. For `ToolPolicy`, `ApprovalGate` and budgets at work, follow the [governed execution tutorial](docs/tutorials/stop-your-agent-burning-money.md).
+This runs `SupportTriageDemo`, a customer-support workflow that triages a ticket, hands it to a specialist agent, checks the draft against a policy and writes the reply. You don't need an API key: without one the demo uses deterministic stubs, and if `MISTRAL_API_KEY` is set it calls Mistral instead.
 
-See [all samples](docs/samples.md) to explore other demos.
+To see `ToolPolicy`, `ApprovalGate` and budgets at work, follow the [governed execution tutorial](docs/tutorials/stop-your-agent-burning-money.md). The other demos are listed in [Samples](docs/samples.md), and there is a [live demo](https://huggingface.co/spaces/datallmhub/multi-agent-customer-ops) of a governed customer-support workflow on Hugging Face.
 
-▶ [See it in action](https://huggingface.co/spaces/datallmhub/multi-agent-customer-ops): live demo of a sample implementation, a governed multi-agent customer-support workflow.
+## What it covers
 
----
-
-## Core capabilities
-
-| Capability | What it does | AF4J |
+| Area | What you get | Main types |
 |---|---|---|
-| **Multi-agent orchestration** | Build agent teams with routing and fan-out | `AgentGraph`, `CoordinatorAgent`, `ParallelAgent` |
-| **Governance** | Control what agents can call, change, or spend | `ToolPolicy`, `StatePolicy`, `BudgetPolicy`, `ApprovalGate` |
-| **Durable execution** | Survive restarts, resume from last checkpoint | `JdbcCheckpointStore`, `RedisCheckpointStore` |
-| **Human-in-the-loop** | Pause before critical actions, resume on approval | `ApprovalGate` |
-| **Resilience** | Classify failures, retry smart, route to fallback | `RetryPolicy`, `FailureClassifier`, `BudgetAwareRouter` |
-| **Parallel branches** | Run independent branches at once, join deterministically | fan-out on direct edges, `maxConcurrency`, `StateConflictException` |
-| **MCP tools** | Govern the tools an MCP server exposes | `ExecutorAgent.toolProviders(...)` |
-| **Coding agent** | Delegate a coding task, keep the governance | `OpenHandsAgent` |
-| **Observability** | Metrics, run logs, lifecycle hooks, streaming events | Micrometer, `RunLog`, `AgentListener`, `Flux<AgentEvent>` |
+| Orchestration | Graphs of agents with routing, loops and fan-out | `AgentGraph`, `CoordinatorAgent`, `ParallelAgent` |
+| Governance | Rules for which tools an agent may call, which state it may write and how much a run may spend | `ToolPolicy`, `StatePolicy`, `BudgetPolicy`, `ApprovalGate` |
+| Durable runs | Checkpoints in JDBC or Redis, so a run resumes from its last checkpoint after a restart | `JdbcCheckpointStore`, `RedisCheckpointStore` |
+| Human approval | A run pauses before a sensitive node and resumes once someone approves | `ApprovalGate` |
+| Failure handling | Retries that depend on why a call failed, and routing to a fallback | `RetryPolicy`, `FailureClassifier`, `BudgetAwareRouter` |
+| Parallel branches | Independent branches run at the same time, and the result never depends on which one finished first | fan-out on direct edges, `maxConcurrency`, `StateConflictException` |
+| MCP tools | Tools exposed by an MCP server go through the same `ToolPolicy` | `ExecutorAgent.toolProviders(...)` |
+| Coding agent | A node can hand a coding task to OpenHands and stay under the same rules | `OpenHandsAgent` |
+| Observability | Micrometer metrics, a run log, lifecycle hooks and streaming events | Micrometer, `RunLog`, `AgentListener`, `Flux<AgentEvent>` |
 
-Two API levels: **Squad API** for dynamic routing with minimal setup, **Graph API** for explicit flows, loops and full control. See [Two API levels](docs/two-api-levels.md).
+There are two ways to write a workflow. The Squad API is the short one: a coordinator routes between agents and you configure very little. The Graph API is the explicit one, for flows you want to spell out, loops included. [Two API levels](docs/two-api-levels.md) shows both.
 
-Since **1.0** the public API of `agentflow4j-core`, `agentflow4j-graph`, `agentflow4j-checkpoint`, `agentflow4j-squad` and `agentflow4j-test` is stable: a breaking change waits for 2.0. Types marked `@Experimental` are the exception, including the `agentflow4j-openhands` module, which tracks the OpenHands V1 API.
+Since 1.0, the public API of `agentflow4j-core`, `agentflow4j-graph`, `agentflow4j-checkpoint`, `agentflow4j-squad` and `agentflow4j-test` is stable, and breaking changes wait for 2.0. Types marked `@Experimental` are not covered. That includes the `agentflow4j-openhands` module, because it follows the OpenHands V1 API.
 
----
+## Installation
 
-## 🛠 Installation
-
-Requires Java 17+, Spring Boot 4.2 and Spring AI 2.1. On Spring Boot 3.5 with Spring AI 1.0 or 1.1, use AF4J 1.0.2.
+You need Java 17 or later, Spring Boot 4.2 and Spring AI 2.1. On Spring Boot 3.5 with Spring AI 1.0 or 1.1, use AF4J 1.0.2 instead.
 
 ```xml
 <dependency>
@@ -110,56 +92,43 @@ Requires Java 17+, Spring Boot 4.2 and Spring AI 2.1. On Spring Boot 3.5 with Sp
 </dependency>
 ```
 
-Available on Maven Central. See [Getting started](docs/getting-started.md) for Gradle setup and module reference.
+The artifacts are on Maven Central. [Getting started](docs/getting-started.md) covers Gradle and lists the modules.
 
----
+## Documentation
 
-## 📚 Documentation
-
-- [Two API levels (Squad + Graph)](docs/two-api-levels.md): when to use which, with code
-- [LLM providers](docs/llm-providers.md): swap between Mistral, OpenAI, Claude, Gemini, Ollama with two lines of config
+- [Two API levels](docs/two-api-levels.md): Squad or Graph, when to use which, with code
+- [LLM providers](docs/llm-providers.md): switching between Mistral, OpenAI, Claude, Gemini and Ollama in two lines of config
 - [Typed state](docs/state.md): `StateKey<T>` instead of `Map<String, Object>`
-- [Tool policy](docs/tool-policy.md): allow/deny tool calls per agent, with argument-aware rules
-- [State policy](docs/state-policy.md): allow/deny writes to specific `StateKey<T>`, with argument-aware rules
-- [Parallel branches](docs/parallel.md): fan-out, join, state merge, and an approval that pauses one branch
+- [Tool policy](docs/tool-policy.md): allow, deny or require approval for a tool call, per agent, with rules that can read its arguments
+- [State policy](docs/state-policy.md): allow or deny writes to a `StateKey<T>`, with rules that can read the value being written
+- [Parallel branches](docs/parallel.md): fan-out, join, state merge, and an approval that pauses a single branch
 - [MCP tools](docs/mcp.md): MCP tools under a `ToolPolicy`, with the audit trail
-- [OpenHands](docs/openhands.md): delegate a coding task, asynchronously and idempotently
-- [Approval gate](docs/approval-gate.md): human-in-the-loop pause/resume on sensitive nodes
-  - [Recipe: approval via Slack](docs/recipes/approval-via-slack.md): async, non-blocking, ~30 lines
-- [Resilience & error handling](docs/resilience.md): retries, circuit breaker, budget policy
-  - [Recipe: durable runs](docs/recipes/durable-runs.md): crash mid-workflow, resume from the last checkpoint
+- [OpenHands](docs/openhands.md): handing off a coding task without blocking a thread or starting it twice
+- [Approval gate](docs/approval-gate.md): pausing and resuming on sensitive nodes
+  - [Recipe: approval via Slack](docs/recipes/approval-via-slack.md): asynchronous, about 30 lines
+- [Resilience and error handling](docs/resilience.md): retries, circuit breaker, budget policy
+  - [Recipe: durable runs](docs/recipes/durable-runs.md): a crash in the middle of a workflow, then a resume
 - [Observability](docs/observability.md): Micrometer metrics, tags, listeners
-- [Run log](docs/run-log.md): structured, replayable execution timeline per run
-- [Streaming](docs/streaming.md): `Flux<AgentEvent>` tokens, transitions, tool calls
-- [Testing without an LLM](docs/testing.md): `MockAgent` + `TestGraph`
-- [Validation](docs/validation.md): every guarantee, the test behind it, and what that test does not prove
-- [Samples](docs/samples.md): runnable examples shipped with the repo
+- [Run log](docs/run-log.md): a structured timeline of each run that you can replay
+- [Streaming](docs/streaming.md): tokens, transitions and tool calls as a `Flux<AgentEvent>`
+- [Testing without an LLM](docs/testing.md): `MockAgent` and `TestGraph`
+- [Validation](docs/validation.md): each guarantee, the test behind it, and what that test doesn't prove
+- [Samples](docs/samples.md): the runnable examples in this repository
 - Migration guides: [0.7 to 0.8](docs/migration-0.8.md), [0.8 to 0.9](docs/migration-0.9.md)
 
-**Cookbook:** [AF4J Cookbook](https://github.com/datallmhub/agentflow4j-cookbook): eleven standalone, copy-paste recipes (RAG agent, ticket triage, web research, Slack bot, batch processing, cost-aware routing, governed MCP agent, self-correcting writer, LLM as a judge, parallel research squad, governed OpenHands workflow), each a self-contained Maven module that runs locally against Ollama.
+The [AF4J Cookbook](https://github.com/datallmhub/agentflow4j-cookbook) has eleven standalone recipes you can copy: a RAG agent, ticket triage, web research, a Slack bot, batch processing, cost-aware routing, a governed MCP agent, a self-correcting writer, LLM as a judge, a parallel research squad and a governed OpenHands workflow. Each one is its own Maven module and runs locally against Ollama.
 
-**Tutorial:** [Stop your AI agent from burning $1000 overnight](docs/tutorials/stop-your-agent-burning-money.md): governed execution end to end.
+For a walkthrough of governed execution from start to finish, read [Stop your AI agent from burning $1000 overnight](docs/tutorials/stop-your-agent-burning-money.md).
 
----
+## Roadmap
 
-## 📈 Roadmap
+- **1.x, next:** wider lifecycle hook coverage, a streaming scheduler for parallel branches, more cookbook recipes.
+- **2.0, still exploring:** Temporal-like interruption, compensation and sagas, OpenTelemetry tracing.
 
-| Version | Status | Focus |
-|---------|--------|-------|
-| **0.5** | shipped | Subgraphs, parallel fan-out, cancellation, typed output, retry/circuit-breaker/budget policies, JDBC/Redis checkpoint store, web playground |
-| **0.6** | shipped | Governed execution: `ToolPolicy`, `StatePolicy`, `ApprovalGate`: allow/deny tools, guard state writes, human-in-the-loop pause/resume |
-| **0.7** | shipped | Adaptive execution: reason-aware retry (`FailureClassifier`), cost-aware routing (`BudgetAwareRouter`) |
-| **0.8** | shipped | API stabilization: `RunOptions` / `ResumeOptions`, governed streaming, lifecycle hooks, MCP tool providers |
-| **0.9** | shipped | Parallel execution: fan-out and join, deterministic state merge, approval that pauses one branch, reruns that skip completed nodes |
-| **0.10** | shipped | OpenHands: delegate a coding task from a node, asynchronously and idempotently |
-| **1.0** | shipped | Stable API: core, graph, checkpoint, squad and test are frozen until 2.0 |
-| **1.x** | next | Lifecycle hook coverage, a streaming scheduler for parallel branches, more cookbook recipes |
-| **2.0** | exploring | Temporal-like interruption, compensation/saga, OpenTelemetry tracing |
+The [release notes](https://github.com/datallmhub/agentflow4j/releases) list what shipped in each version since 0.7.
 
----
+## Contributing and license
 
-## 🤝 Contributing & License
+Issues, ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-The simplest contribution is a ⭐ on [the repository](https://github.com/datallmhub/agentflow4j): it tells us the project is worth pushing further. Issues, ideas and pull requests are welcome too: see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Released under the [Apache 2.0 License](LICENSE). Not an official Spring project.
+Released under the [Apache 2.0 License](LICENSE). AF4J is not an official Spring project.
