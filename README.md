@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/datallmhub/agentflow4j)](https://github.com/datallmhub/agentflow4j/releases/latest)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.datallmhub/agentflow4j-starter)](https://central.sonatype.com/artifact/io.github.datallmhub/agentflow4j-starter)
 
-AgentFlow4J is a Java library for running multi-agent workflows on top of Spring AI. You describe the workflow as a graph of agents, and the runtime handles the parts that usually get bolted on late: saving state so a run can pick up again after a crash, pausing until a person approves a step, limiting which tools an agent may call, and stopping a run before it spends more than you allowed.
+AgentFlow4J is a Java framework for running multi-agent workflows on top of Spring AI. You describe the workflow as a graph of agents, and the runtime handles the parts that usually get bolted on late: saving state so a run can pick up again after a crash, pausing until a person approves a step, limiting which tools an agent may call, and stopping a run before it spends more than you allowed.
 
 It runs inside your Spring Boot application. There is no separate server to deploy or operate.
 
