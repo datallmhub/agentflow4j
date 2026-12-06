@@ -67,6 +67,8 @@ What happens:
 
 ## One caller at a time
 
+*Available from 1.2.0.*
+
 By default nothing stops two callers from resuming the same run: a double click on an approval link runs the node twice, and a run that died in the middle of a node is rerun from that node. Turn on `exclusiveResume` to get the opposite:
 
 ```java

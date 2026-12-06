@@ -6,6 +6,8 @@ description: "What AF4J guarantees and how far each guarantee is proven: the tes
 
 What AF4J guarantees, and how far each guarantee is proven. Every entry names the test that checks it and says what that test does not prove. No claim without its limit.
 
+This page describes `main`, which is ahead of the last release. G-11, G-12 and G-13 are available from 1.2.0, and so are `ApprovalVerifier`, `rejectUngovernedTools` and `ToolCallRedactor`, which G-01, G-02 and G-04 mention.
+
 ## Evidence levels
 
 | Level | What it means |

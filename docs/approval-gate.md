@@ -62,6 +62,8 @@ AgentResult resumed = graph.resume("run-42", ResumeOptions.ofApproval("payment.t
 
 ## Who approves
 
+*Available from 1.2.0. On 1.1.0, check who may approve in your own code before you call `resume`.*
+
 The gate knows that a node was approved. Who may approve it is yours to decide, and `ApprovalVerifier` is where you say it:
 
 ```java

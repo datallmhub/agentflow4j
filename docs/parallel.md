@@ -79,6 +79,8 @@ A skipped node keeps the state of its first run, and `Edge.onResult` predicates 
 
 ## Branches and the timeout of a run
 
+*Available from 1.2.0. On 1.1.0 a wave waits for its branches without a limit.*
+
 A run started with `RunOptions.ofTimeout(...)` waits for the branches of a wave until that deadline and no longer. Branches that finished in time keep their result. The others are cancelled, which interrupts their thread, and the run fails with a timeout that names the node. A cancelled branch that was waiting to retry does not start another attempt.
 
 Cancellation is cooperative: a node that ignores the interruption keeps running in the background, and only its result is discarded. A node that runs alone, outside a parallel wave, stays on the thread of the caller: the timeout is checked when it returns.

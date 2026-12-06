@@ -6,7 +6,7 @@ description: "Get started with AF4J: add the dependency to your Spring app, writ
 
 This page takes you from an empty Spring project to a running multi-agent graph. Three steps: add the dependency, write a first agent, then compose a graph.
 
-> Just want to see it run without integrating anything? Clone the repo and run the bundled demo — see [Try it in 5 minutes](index.md#try-it-in-5-minutes).
+> Just want to see it run without integrating anything? Clone the repo and run the bundled demo — see [Try it in 5 minutes](index.md#try-the-demo-in-5-minutes).
 
 ## Requirements
 

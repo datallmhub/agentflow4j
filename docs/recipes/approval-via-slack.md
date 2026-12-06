@@ -95,7 +95,7 @@ That is the entire integration. No background queue, no separate worker, no UI. 
 The recipe stops at "it works". Three things to add when you put this in front of real customers:
 
 - **Authenticate the approve link.** Wrap the URL with a signed token (JWT, HMAC) and check it on `/approve`. Otherwise anyone with the link can approve.
-- **Idempotency.** If the human double-clicks, the second `resume` will run the node again. Build the graph with `exclusiveResume(true)` and the second call fails before the node runs: see [One caller at a time](durable-runs.md#one-caller-at-a-time).
+- **Idempotency.** If the human double-clicks, the second `resume` will run the node again. From 1.2.0, build the graph with `exclusiveResume(true)` and the second call fails before the node runs: see [One caller at a time](durable-runs.md#one-caller-at-a-time).
 - **Reject path.** Add `GET /reject/{runId}/{node}` that calls `store.delete(runId)` or transitions the workflow elsewhere. Right now "not approving" just means the checkpoint sits there.
 
 For richer Slack UX (block kit buttons, interactivity payloads), the same pattern applies — the only thing that changes is `SlackNotifier`. The graph side stays identical.

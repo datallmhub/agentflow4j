@@ -63,6 +63,8 @@ ExecutorAgent agent = ExecutorAgent.builder()
 
 ## Asking a human before a tool runs
 
+*Available from 1.2.0.*
+
 A policy can answer a third way: neither allow nor deny, but wait for an approval. It is optional: a policy that never returns `requireApproval` behaves as before.
 
 ```java
@@ -90,7 +92,7 @@ Three things to know. The approval is for the tool, for the rest of the run: lat
 
 ## Tools the policy does not see
 
-The policy wraps the tools registered on the `ExecutorAgent`. Tools declared on the `ChatClient` itself, with `defaultToolCallbacks` for example, were never wrapped: they skip the policy and the tool-call record. When a policy is set, the agent logs their names once. To refuse them instead:
+The policy wraps the tools registered on the `ExecutorAgent`. Tools declared on the `ChatClient` itself, with `defaultToolCallbacks` for example, were never wrapped: they skip the policy and the tool-call record. From 1.2.0, the agent logs their names once when a policy is set. To refuse them instead:
 
 ```java
 ExecutorAgent.builder()
@@ -102,6 +104,8 @@ ExecutorAgent.builder()
 ```
 
 ## Keeping secrets out of the record
+
+*Available from 1.2.0.*
 
 Every call is recorded with its arguments and its result. A `ToolCallRedactor` rewrites that record before it leaves the agent, in the result, to listeners and in stream events:
 

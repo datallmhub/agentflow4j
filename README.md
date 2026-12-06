@@ -103,7 +103,7 @@ You need Java 17 or later, Spring Boot 4.2 and Spring AI 2.1. On Spring Boot 3.5
 
 The artifacts are on Maven Central. [Getting started](docs/getting-started.md) covers Gradle and lists the modules.
 
-The documentation follows `main`, which is ahead of the last release. Three things described there are not in 1.1.0 yet and ship with 1.2.0: holding a tool call until someone approves it, `ApprovalVerifier` and `exclusiveResume`.
+The documentation follows `main`, which is ahead of the last release. What is not in 1.1.0 yet says "from 1.2.0" where it is described: holding a tool call until someone approves it, `ApprovalVerifier`, `exclusiveResume`, `ToolCallRedactor` and `rejectUngovernedTools`.
 
 ## Documentation
 
