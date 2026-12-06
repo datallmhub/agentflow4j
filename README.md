@@ -19,7 +19,7 @@ It runs inside your Spring Boot application. There is no separate server to depl
 ## A quick example
 
 ```java
-// An agent with three tools, allowed to call only two of them
+// Build two agents. The analyst has three tools and may call only two of them
 ExecutorAgent analyst = ExecutorAgent.builder()
     .chatClient(chatClient)
     .systemPrompt("Analyse this request.")
@@ -27,11 +27,20 @@ ExecutorAgent analyst = ExecutorAgent.builder()
     .toolPolicy(ToolPolicy.allowList("search", "fetch"))
     .build();
 
-// One node, a spending cap, a human approval and checkpoints in a database
+ExecutorAgent refunder = ExecutorAgent.builder()
+    .chatClient(chatClient)
+    .systemPrompt("Refund the order.")
+    .tools(refund)
+    .build();
+
+// Connect them in a graph, with a spending cap, a human approval before the refund
+// and checkpoints in a database
 AgentGraph graph = AgentGraph.builder()
     .addNode("analyse", analyst)
+    .addNode("refund", refunder)
+    .addEdge("analyse", "refund")
     .budgetPolicy(BudgetPolicy.hierarchical(BudgetLimits.run(0.50), estimator, meter))
-    .approvalGate(ApprovalGate.requireFor("analyse"))
+    .approvalGate(ApprovalGate.requireFor("refund"))
     .checkpointStore(new JdbcCheckpointStore(jdbcTemplate, txManager, codec))
     .build();
 
@@ -39,10 +48,10 @@ AgentResult result = graph.invoke(AgentContext.of("Process this refund request")
                                  RunOptions.ofRunId("refund-4521"));
 ```
 
-The analyst has three tools registered, but the `ToolPolicy` only lets it call `search` and `fetch`. The `BudgetPolicy` stops the run before any call that would take it past $0.50, going by your own cost estimate. The `ApprovalGate` pauses the run before `analyse` until someone approves it, and since the state is checkpointed, that can happen an hour later or after a restart:
+The analyst has three tools registered, but its `ToolPolicy` only lets it call `search` and `fetch`. The `BudgetPolicy` stops the run before any call that would take it past $0.50, going by your own cost estimate. The `ApprovalGate` pauses the run before `refund` until someone approves it, and since the state is checkpointed, that can happen an hour later or after a restart:
 
 ```java
-graph.resume("refund-4521", ResumeOptions.ofApproval("analyse"));
+graph.resume("refund-4521", ResumeOptions.ofApproval("refund"));
 ```
 
 AF4J does not decide who is allowed to approve. That check stays in your application, as explained in [Approval gate](docs/approval-gate.md#who-approves).
@@ -67,7 +76,7 @@ To see `ToolPolicy`, `ApprovalGate` and budgets at work, follow the [governed ex
 | Area | What you get | Main types |
 |---|---|---|
 | Orchestration | Graphs of agents with routing, loops and fan-out | `AgentGraph`, `CoordinatorAgent`, `ParallelAgent` |
-| Governance | Rules for which tools an agent may call, which state it may write and how much a run may spend | `ToolPolicy`, `StatePolicy`, `BudgetPolicy`, `ApprovalGate` |
+| Governance | Rules for which tools an agent may call, which state it may write and how much a run may spend | `ToolPolicy`, `StatePolicy`, `BudgetPolicy` |
 | Durable runs | Checkpoints in JDBC or Redis, so a run resumes from its last checkpoint after a restart | `JdbcCheckpointStore`, `RedisCheckpointStore` |
 | Human approval | A run pauses before a sensitive node and resumes once someone approves | `ApprovalGate` |
 | Failure handling | Retries that depend on why a call failed, and routing to a fallback | `RetryPolicy`, `FailureClassifier`, `BudgetAwareRouter` |
@@ -94,12 +103,14 @@ You need Java 17 or later, Spring Boot 4.2 and Spring AI 2.1. On Spring Boot 3.5
 
 The artifacts are on Maven Central. [Getting started](docs/getting-started.md) covers Gradle and lists the modules.
 
+The documentation follows `main`, which is ahead of the last release. Three things described there are not in 1.1.0 yet and ship with 1.2.0: holding a tool call until someone approves it, `ApprovalVerifier` and `exclusiveResume`.
+
 ## Documentation
 
 - [Two API levels](docs/two-api-levels.md): Squad or Graph, when to use which, with code
 - [LLM providers](docs/llm-providers.md): switching between Mistral, OpenAI, Claude, Gemini and Ollama in two lines of config
 - [Typed state](docs/state.md): `StateKey<T>` instead of `Map<String, Object>`
-- [Tool policy](docs/tool-policy.md): allow, deny or require approval for a tool call, per agent, with rules that can read its arguments
+- [Tool policy](docs/tool-policy.md): allow or deny a tool call, per agent, with rules that can read its arguments, and from 1.2.0 hold a call until someone approves it
 - [State policy](docs/state-policy.md): allow or deny writes to a `StateKey<T>`, with rules that can read the value being written
 - [Parallel branches](docs/parallel.md): fan-out, join, state merge, and an approval that pauses a single branch
 - [MCP tools](docs/mcp.md): MCP tools under a `ToolPolicy`, with the audit trail
@@ -114,7 +125,7 @@ The artifacts are on Maven Central. [Getting started](docs/getting-started.md) c
 - [Testing without an LLM](docs/testing.md): `MockAgent` and `TestGraph`
 - [Validation](docs/validation.md): each guarantee, the test behind it, and what that test doesn't prove
 - [Samples](docs/samples.md): the runnable examples in this repository
-- Migration guides: [0.7 to 0.8](docs/migration-0.8.md), [0.8 to 0.9](docs/migration-0.9.md)
+- Migration guides: [0.7 to 0.8](docs/migration-0.8.md), [0.8 to 0.9](docs/migration-0.9.md), and the [1.1.0 release notes](https://github.com/datallmhub/agentflow4j/releases/tag/v1.1.0) for the move to Spring Boot 4.2 and Spring AI 2.1
 
 The [AF4J Cookbook](https://github.com/datallmhub/agentflow4j-cookbook) has eleven standalone recipes you can copy: a RAG agent, ticket triage, web research, a Slack bot, batch processing, cost-aware routing, a governed MCP agent, a self-correcting writer, LLM as a judge, a parallel research squad and a governed OpenHands workflow. Each one is its own Maven module and runs locally against Ollama.
 
