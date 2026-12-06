@@ -107,6 +107,7 @@ The documentation follows `main`, which is ahead of the last release. Three thin
 
 ## Documentation
 
+- [Using AF4J from Kotlin](docs/kotlin.md): Java interop, policy factories and streaming events
 - [Two API levels](docs/two-api-levels.md): Squad or Graph, when to use which, with code
 - [LLM providers](docs/llm-providers.md): switching between Mistral, OpenAI, Claude, Gemini and Ollama in two lines of config
 - [Typed state](docs/state.md): `StateKey<T>` instead of `Map<String, Object>`

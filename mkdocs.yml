@@ -77,6 +77,7 @@ nav:
   - Core concepts: concepts.md
   - Get started:
       - Getting started: getting-started.md
+      - Using AF4J from Kotlin: kotlin.md
       - Two API levels: two-api-levels.md
       - LLM providers: llm-providers.md
       - Typed state: state.md
