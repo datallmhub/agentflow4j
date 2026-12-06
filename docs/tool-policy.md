@@ -1,5 +1,5 @@
 ---
-description: "Restrict which tools an AI agent may call in Java/Spring with AF4J. Allow-lists, deny-lists and argument-aware rules — block shell.execute before the call leaves the agent's process."
+description: "Restrict which tools an AI agent may call in Java/Spring with AF4J. Allow-lists, deny-lists and argument-aware rules: block shell.execute before the call leaves the agent's process."
 ---
 
 # Tool Policy
@@ -59,7 +59,7 @@ ExecutorAgent agent = ExecutorAgent.builder()
         .build();
 ```
 
-`.and(other)` returns a new policy that requires both checks to pass. The first denial short-circuits — useful when one of the rules is expensive.
+`.and(other)` returns a new policy that requires both checks to pass. The first denial short-circuits, which is useful when one of the rules is expensive.
 
 ## Asking a human before a tool runs
 
@@ -125,7 +125,7 @@ The default policy on an `ExecutorAgent.Builder` is `ToolPolicy.ALLOW_ALL`. No w
 
 `ToolPolicy` is the first piece of a wider governance story. Companion pieces planned:
 
-- **`StatePolicy`** — control read / write access per `StateKey<T>`.
-- **`ApprovalGate`** — pause the workflow on flagged operations using the existing `InterruptRequest` + checkpoint flow.
+- **`StatePolicy`**: control read / write access per `StateKey<T>`.
+- **`ApprovalGate`**: pause the workflow on flagged operations using the existing `InterruptRequest` + checkpoint flow.
 
 Each policy ships independently, so adopters can pick exactly the level of governance they need.

@@ -42,7 +42,7 @@ categories:
 | `FailureCategory` | What the graph does                                                       |
 | ----------------- | ------------------------------------------------------------------------- |
 | `TRANSIENT`       | Retry. If the failure carries a `Retry-After` hint, that delay is honoured **instead of** the computed backoff. |
-| `PERMANENT`       | Stop immediately — no further attempts, the error is returned as-is.      |
+| `PERMANENT`       | Stop immediately: no further attempts, the error is returned as-is.       |
 | `OVER_BUDGET`     | Stop and surface an `InterruptRequest` (see [Budget Policy](#6-budget-policy-cost-gate)) so a human can approve more budget and resume. |
 
 The **default** classifier (`FailureClassifier.defaults()`, installed on every
@@ -69,14 +69,14 @@ FailureClassifier domainRules = cause -> {
     if (cause instanceof InvalidPromptException) {
         return FailureClassification.permanent("prompt rejected by guardrail");
     }
-    return null; // unknown — let the default classifier decide
+    return null; // unknown: let the default classifier decide
 };
 
 RetryPolicy policy = RetryPolicy.exponential(3, Duration.ofSeconds(1))
         .withClassifier(domainRules.orElse(FailureClassifier.defaults()));
 ```
 
-`FailureClassification` exposes factories for each case —
+`FailureClassification` exposes factories for each case:
 `transientFailure()`, `transientFailure(Duration retryAfter)`, `permanent()`,
 `permanent(String reason)`, and `overBudget(String reason)`. The optional
 `reason` is recorded in logs and the audit trail.
@@ -120,7 +120,7 @@ Sometimes, "resilience" means stopping and asking a human. By using **Checkpoint
 
 ## 6. Budget Policy (cost gate)
 
-`RetryPolicy` counts attempts and elapsed time, but it is blind to **cost**. A single agent retrying a paid API overnight can quietly burn dollars. `BudgetPolicy` is a pluggable SPI that caps a run by cost — in whatever currency you choose (dollars, tokens, call counts).
+`RetryPolicy` counts attempts and elapsed time, but it is blind to **cost**. A single agent retrying a paid API overnight can quietly burn dollars. `BudgetPolicy` is a pluggable SPI that caps a run by cost, in whatever currency you choose (dollars, tokens, call counts).
 
 ### Three hierarchical tiers
 
@@ -128,7 +128,7 @@ A `BudgetLimits` has three caps, enforced in this order on every call:
 
 | Scope  | Meaning                                                      |
 | ------ | ------------------------------------------------------------ |
-| `CALL` | Max cost of a **single** attempt — a $5 call against a $2 budget fails fast. |
+| `CALL` | Max cost of a **single** attempt: a $5 call against a $2 budget fails fast. |
 | `NODE` | Max cumulative cost of one **node** over the entire run.     |
 | `RUN`  | Max cumulative cost across **all nodes** in the run.         |
 
@@ -138,8 +138,8 @@ Any tier set to `Double.POSITIVE_INFINITY` is disabled. `BudgetLimits.run(double
 
 You supply two callbacks:
 
-- **`CostEstimator`** — called **before** every attempt with `(nodeName, context)`. Return the worst-case cost of the upcoming call.
-- **`CostMeter`** — called **after** a successful attempt with `(nodeName, result)`. Return the actual cost incurred, often derived from `AgentResult.usage()`.
+- **`CostEstimator`**: called **before** every attempt with `(nodeName, context)`. Return the worst-case cost of the upcoming call.
+- **`CostMeter`**: called **after** a successful attempt with `(nodeName, result)`. Return the actual cost incurred, often derived from `AgentResult.usage()`.
 
 Example: a dollar-denominated budget for an OpenAI-style provider charging $0.002 / 1K total tokens.
 
@@ -187,24 +187,24 @@ if (result.isInterrupted() && result.interrupt().reason().startsWith("budget.exc
 }
 ```
 
-Because the breach uses the existing `InterruptRequest` mechanism it plugs into the human-in-the-loop / checkpoint flow described above — pause, notify, raise the limit, resume.
+Because the breach uses the existing `InterruptRequest` mechanism it plugs into the human-in-the-loop / checkpoint flow described above: pause, notify, raise the limit, resume.
 
 ### Drop-in cost units
 
 Need something simpler than dollars?
 
-- **Call count**: `CostEstimator.perCall()` + `CostMeter.perCall()` — limits become "max 20 calls per run".
-- **Tokens**: `CostMeter.totalTokens()` — read directly from `AgentResult.usage()`; limits are expressed in tokens.
+- **Call count**: `CostEstimator.perCall()` + `CostMeter.perCall()`. Limits become "max 20 calls per run".
+- **Tokens**: `CostMeter.totalTokens()`, read directly from `AgentResult.usage()`; limits are expressed in tokens.
 
 ### Gotchas
 
 - The default `BudgetPolicy` is `NOOP`. You only get cost protection after calling `.budgetPolicy(...)` on the builder.
-- The policy gates **before every attempt, including retries** — a flaky node will not silently chew through your run budget.
+- The policy gates **before every attempt, including retries**: a flaky node will not silently chew through your run budget.
 - Counters live on the `BudgetPolicy` instance. Use a fresh instance per run (or per tenant) if you do not want spending to carry over.
 
 ### Cost-aware routing (budget-aware router)
 
-A budget can do more than halt a run — it can *degrade gracefully*. The
+A budget can do more than halt a run: it can *degrade gracefully*. The
 **budget-aware router** (in `agentflow4j-squad`) routes to a **premium** agent
 while there is budget left, then switches to a cheaper **fallback** agent once
 the remaining budget at a chosen scope drops below a threshold. So instead of
@@ -242,4 +242,4 @@ picks `premium`; once `remaining < threshold` (strictly less) it picks
 
 `remaining(...)` returns `Double.POSITIVE_INFINITY` for any unbounded scope (and
 for the `NOOP` policy), so a budget-aware router wired to an uncapped scope
-always stays on `premium` — fail-open, never silently cheap.
+always stays on `premium`: fail-open, never silently cheap.

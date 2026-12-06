@@ -1,12 +1,12 @@
 ---
-description: "Step-by-step tutorial: build a multi-agent workflow in Java with Spring AI and AF4J. Agents, routing, typed state, governance gates — end to end."
+description: "Step-by-step tutorial: build a multi-agent workflow in Java with Spring AI and AF4J. Agents, routing, typed state, governance gates, end to end."
 ---
 
 # How to build a multi-agent workflow in Java with Spring AI
 
 Most Spring AI tutorials stop at a single `ChatClient` call. That's fine for a chatbot, but real production systems need more: multiple agents collaborating, durable state surviving restarts, routing decisions based on context, and governance to prevent runaway costs or unsafe actions.
 
-This tutorial builds a **document review workflow** from scratch — three agents, a governed graph, typed state, and a human approval gate — using [AF4J](https://github.com/datallmhub/agentflow4j) on top of Spring AI.
+This tutorial builds a **document review workflow** from scratch (three agents, a governed graph, typed state, and a human approval gate) using [AF4J](https://github.com/datallmhub/agentflow4j) on top of Spring AI.
 
 ---
 
@@ -17,15 +17,15 @@ A three-agent pipeline that reviews a legal document:
 ```
 User submits document
         ↓
-  [classifier]  — determines document type and risk level
+  [classifier]  - determines document type and risk level
         ↓
-  [analyst]     — extracts key clauses and flags issues
+  [analyst]     - extracts key clauses and flags issues
         ↓
-  ApprovalGate  — pauses if risk is HIGH, waits for human sign-off
+  ApprovalGate  - pauses if risk is HIGH, waits for human sign-off
         ↓
-  [summariser]  — produces the final review report
+  [summariser]  - produces the final review report
         ↓
-  AgentResult   — returned to the caller + persisted in RunLog
+  AgentResult   - returned to the caller + persisted in RunLog
 ```
 
 ---
@@ -41,7 +41,7 @@ User submits document
     <version>1.1.0</version>
 </dependency>
 
-<!-- Spring AI provider — swap for OpenAI, Anthropic, Gemini, Ollama -->
+<!-- Spring AI provider: swap for OpenAI, Anthropic, Gemini, Ollama -->
 <dependency>
     <groupId>org.springframework.ai</groupId>
     <artifactId>spring-ai-starter-model-mistral-ai</artifactId>
@@ -61,9 +61,9 @@ spring:
 
 ---
 
-## Step 1 — Define typed state
+## Step 1: Define typed state
 
-Agents share data through a typed `AgentContext`. Instead of a raw `Map<String, Object>`, declare `StateKey<T>` constants — the compiler catches key mismatches.
+Agents share data through a typed `AgentContext`. Instead of a raw `Map<String, Object>`, declare `StateKey<T>` constants: the compiler catches key mismatches.
 
 ```java
 import io.github.datallmhub.agentflow4j.core.StateKey;
@@ -81,7 +81,7 @@ public final class ReviewKeys {
 
 ---
 
-## Step 2 — Write the three agents
+## Step 2: Write the three agents
 
 Each agent is a Spring bean backed by an `ExecutorAgent`. The system prompt defines its role; the agent reads its inputs from `AgentContext` and writes its output back.
 
@@ -119,7 +119,7 @@ public class ReviewAgents {
             .systemPrompt("""
                 You are a legal analyst.
                 Extract the three most important clauses and flag any issues.
-                Be concise — bullet points only.
+                Be concise: bullet points only.
                 """)
             .inputMapper(ctx -> ctx.get(ReviewKeys.DOCUMENT))
             .outputMapper((ctx, result) -> ctx.with(ReviewKeys.ISSUES, result.text()))
@@ -145,7 +145,7 @@ public class ReviewAgents {
     }
 
     private String extractField(String json, String field) {
-        // minimal JSON extraction — replace with Jackson in production
+        // minimal JSON extraction: replace with Jackson in production
         int i = json.indexOf("\"" + field + "\"");
         if (i < 0) return "UNKNOWN";
         int colon = json.indexOf(":", i);
@@ -158,7 +158,7 @@ public class ReviewAgents {
 
 ---
 
-## Step 3 — Compose the governed graph
+## Step 3: Compose the governed graph
 
 The graph wires the agents together, adds an approval gate before the summariser for high-risk documents, and caps total spend at $0.20 per run.
 
@@ -196,7 +196,7 @@ public class ReviewGraph {
             // cap total spend per run
             .budgetPolicy(BudgetPolicy.hierarchical(
                 BudgetLimits.run(0.20), estimator, meter))
-            // persist state after every node — resume after restart
+            // persist state after every node: resume after restart
             .checkpointStore(checkpointStore)   // see the checkpoint tutorial for the bean
             .build();
     }
@@ -205,7 +205,7 @@ public class ReviewGraph {
 
 ---
 
-## Step 4 — Run the workflow
+## Step 4: Run the workflow
 
 ```java
 import io.github.datallmhub.agentflow4j.core.*;
@@ -230,7 +230,7 @@ public class DocumentReviewService {
         AgentResult result = graph.invoke(ctx);
 
         if (result.isInterrupted()) {
-            // ApprovalGate fired — notify a human and store the run ID
+            // ApprovalGate fired: notify a human and store the run ID
             return "Pending review. Run ID: " + result.runId();
         }
 
@@ -246,7 +246,7 @@ public class DocumentReviewService {
 
 ---
 
-## Step 5 — Handle the approval gate
+## Step 5: Handle the approval gate
 
 When the `ApprovalGate` fires, the graph pauses, persists a checkpoint, and returns an interrupted result. Resume it once a human approves:
 
@@ -261,7 +261,7 @@ String report = service.approve("run_abc123");
 //   runs summarise, and returns the final report.
 ```
 
-The checkpoint guarantees that `classify` and `analyse` do not re-run — even if the server restarted between submission and approval.
+The checkpoint guarantees that `classify` and `analyse` do not re-run, even if the server restarted between submission and approval.
 
 ---
 
@@ -269,16 +269,16 @@ The checkpoint guarantees that `classify` and `analyse` do not re-run — even i
 
 Running this workflow gives you:
 
-- **Structured execution trace** — every node transition, timing, and cost in `RunLog`
-- **Micrometer metrics** — `agentflow4j.node.duration`, `agentflow4j.run.cost` on your existing Actuator endpoint
-- **Automatic retry** — transient LLM failures are retried with exponential backoff before surfacing as errors
-- **Budget enforcement** — if the three agents together exceed $0.20, the run aborts with `BudgetExceededException`
+- **Structured execution trace**: every node transition, timing, and cost in `RunLog`
+- **Micrometer metrics**: `agentflow4j.node.duration`, `agentflow4j.run.cost` on your existing Actuator endpoint
+- **Automatic retry**: transient LLM failures are retried with exponential backoff before surfacing as errors
+- **Budget enforcement**: if the three agents together exceed $0.20, the run aborts with `BudgetExceededException`
 
 ---
 
 ## Next steps
 
-- **[Cookbook recipe 02](https://github.com/datallmhub/agentflow4j-cookbook/tree/main/02-support-ticket-triage)** — a similar three-agent graph with `ToolPolicy` and a Slack approval hook
-- **[Resilience & retry](../resilience.md)** — configure `RetryPolicy` + `FailureClassifier` for cost-aware retries
-- **[Approval via Slack](../recipes/approval-via-slack.md)** — async, non-blocking human approval in ~30 lines
-- **[Observability](../observability.md)** — what Micrometer metrics the runtime emits and how to query them
+- **[Cookbook recipe 02](https://github.com/datallmhub/agentflow4j-cookbook/tree/main/02-support-ticket-triage)**: a similar three-agent graph with `ToolPolicy` and a Slack approval hook
+- **[Resilience & retry](../resilience.md)**: configure `RetryPolicy` + `FailureClassifier` for cost-aware retries
+- **[Approval via Slack](../recipes/approval-via-slack.md)**: async, non-blocking human approval in ~30 lines
+- **[Observability](../observability.md)**: what Micrometer metrics the runtime emits and how to query them

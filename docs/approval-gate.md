@@ -1,5 +1,5 @@
 ---
-description: "Human-in-the-loop pause/resume on flagged nodes for Java/Spring multi-agent workflows. Async via Slack/webhook, built on checkpoints — the workflow survives a restart while it waits."
+description: "Human-in-the-loop pause/resume on flagged nodes for Java/Spring multi-agent workflows. Async via Slack/webhook, built on checkpoints: the workflow survives a restart while it waits."
 ---
 
 # Approval Gate
@@ -43,7 +43,7 @@ AgentGraph graph = AgentGraph.builder()
         .checkpointStore(store)
         .build();
 
-// First call — pauses on the guarded node
+// First call: pauses on the guarded node
 AgentResult paused = graph.invoke(ctx, RunOptions.ofRunId("run-42"));
 if (paused.isInterrupted()) {
     ApprovalRequest req = (ApprovalRequest) paused.interrupt().payload();
@@ -116,7 +116,7 @@ The built-in factories (`requireFor`, `when`) check `ApprovalGate.APPROVED_KEY` 
 
 ## Default behaviour
 
-`AgentGraph.Builder.approvalGate(...)` defaults to `ApprovalGate.NONE`. No interception happens — **zero overhead** when no gate is configured.
+`AgentGraph.Builder.approvalGate(...)` defaults to `ApprovalGate.NONE`. No interception happens, so there is **zero overhead** when no gate is configured.
 
 ## Relationship to other policies
 

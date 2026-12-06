@@ -1,26 +1,26 @@
 ---
-description: "Run LLM agents in Java for free: create a Mistral account, grab a free API key, and wire it into an AF4J agent on Spring Boot — step by step, no credit card maze, no Python."
+description: "Run LLM agents in Java for free: create a Mistral account, grab a free API key, and wire it into an AF4J agent on Spring Boot: step by step, no credit card maze, no Python."
 ---
 
 # Run your first Java AI agent for free (with Mistral)
 
-Most "build an AI agent" tutorials assume Python and a paid OpenAI key. This one is **Java/Spring** and **free**: you'll create a [Mistral](https://mistral.ai/) account, get a free API key, and run a real LLM-backed agent with [AF4J](https://github.com/datallmhub/agentflow4j) — start to finish in about ten minutes.
+Most "build an AI agent" tutorials assume Python and a paid OpenAI key. This one is **Java/Spring** and **free**: you'll create a [Mistral](https://mistral.ai/) account, get a free API key, and run a real LLM-backed agent with [AF4J](https://github.com/datallmhub/agentflow4j), start to finish in about ten minutes.
 
-Mistral offers a **free tier on `mistral-small`** — enough to build and test agents without spending anything.
+Mistral offers a **free tier on `mistral-small`**: enough to build and test agents without spending anything.
 
 ---
 
-## Step 1 — Create a Mistral account
+## Step 1: Create a Mistral account
 
 1. Go to **<https://console.mistral.ai/>**
 2. Sign up (email, Google, or GitHub).
 3. You land on **La Plateforme**, Mistral's developer console.
 
-## Step 2 — Get a free API key
+## Step 2: Get a free API key
 
 1. In the console, open **API Keys** → <https://console.mistral.ai/api-keys/>
 2. Click **Create new key**, give it a name (e.g. `agentflow4j-dev`), and copy it. It looks like `sk-...`.
-3. Keep it somewhere safe — you only see it once.
+3. Keep it somewhere safe: you only see it once.
 
 !!! warning "Treat the key like a password"
     Never paste it into a commit, screenshot, or chat tool. AF4J reads it from an **environment variable**, never from a file in your repo. If a key leaks, rotate it in the console immediately.
@@ -31,7 +31,7 @@ Export it in your shell:
 export MISTRAL_API_KEY="sk-...your-key..."
 ```
 
-## Step 3 — Add AF4J + the Mistral starter
+## Step 3: Add AF4J + the Mistral starter
 
 In a Spring Boot project, add the AF4J starter (from [Maven Central](https://central.sonatype.com/artifact/io.github.datallmhub/agentflow4j-starter)) and Spring AI's Mistral starter:
 
@@ -45,7 +45,7 @@ In a Spring Boot project, add the AF4J starter (from [Maven Central](https://cen
         <version>1.1.0</version>
     </dependency>
 
-    <!-- Spring AI — Mistral -->
+    <!-- Spring AI: Mistral -->
     <dependency>
         <groupId>org.springframework.ai</groupId>
         <artifactId>spring-ai-starter-model-mistral-ai</artifactId>
@@ -61,7 +61,7 @@ In a Spring Boot project, add the AF4J starter (from [Maven Central](https://cen
     }
     ```
 
-## Step 4 — Point Spring AI at Mistral
+## Step 4: Point Spring AI at Mistral
 
 In `src/main/resources/application.yml`:
 
@@ -78,7 +78,7 @@ spring:
 
 Spring AI now auto-configures a `ChatClient` backed by Mistral. AF4J uses that `ChatClient` as the brain of any agent.
 
-## Step 5 — Write and run an agent
+## Step 5: Write and run an agent
 
 ```java
 import io.github.datallmhub.agentflow4j.core.Agent;
@@ -105,18 +105,18 @@ CommandLineRunner demo(ChatClient.Builder chatClientBuilder) {
 }
 ```
 
-Run your app (`mvn spring-boot:run`) with `MISTRAL_API_KEY` set, and you'll see a real answer from Mistral — your first governed-ready Java agent, for free.
+Run your app (`mvn spring-boot:run`) with `MISTRAL_API_KEY` set, and you'll see a real answer from Mistral: your first governed-ready Java agent, for free.
 
 ## Where to go next
 
 You now have a working LLM agent in Java. To turn it into a real multi-agent workflow:
 
-- **[Two API levels](../two-api-levels.md)** — Squad vs Graph, and how to compose agents into a stateful flow.
-- **[Cookbook](https://github.com/datallmhub/agentflow4j-cookbook)** — five runnable recipes (RAG, ticket triage, web research, Slack bot, batch processing).
-- **[Switch providers](../llm-providers.md)** — move from Mistral to OpenAI, Anthropic, Gemini or local Ollama by changing one dependency.
-- **[Stop your agent burning $1000 overnight](stop-your-agent-burning-money.md)** — once you're past the free tier, cap spend with budget, tool and approval gates.
+- **[Two API levels](../two-api-levels.md)**: Squad vs Graph, and how to compose agents into a stateful flow.
+- **[Cookbook](https://github.com/datallmhub/agentflow4j-cookbook)**: eleven runnable recipes (RAG, ticket triage, web research, Slack bot, batch processing and more).
+- **[Switch providers](../llm-providers.md)**: move from Mistral to OpenAI, Anthropic, Gemini or local Ollama by changing one dependency.
+- **[Stop your agent burning $1000 overnight](stop-your-agent-burning-money.md)**: once you're past the free tier, cap spend with budget, tool and approval gates.
 
 ---
 
 !!! tip "Staying on the free tier"
-    `mistral-small-latest` is covered by Mistral's free tier and is plenty for building and testing agents. When you move to heavier models or production traffic, AF4J's [budget policy](../resilience.md#6-budget-policy-cost-gate) caps what an agent can spend — so a runaway loop can't surprise you on the invoice.
+    `mistral-small-latest` is covered by Mistral's free tier and is plenty for building and testing agents. When you move to heavier models or production traffic, AF4J's [budget policy](../resilience.md#6-budget-policy-cost-gate) caps what an agent can spend, so a runaway loop can't surprise you on the invoice.

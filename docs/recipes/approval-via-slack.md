@@ -1,4 +1,4 @@
-# Approval via Slack — async, non-blocking
+# Approval via Slack: async, non-blocking
 
 The point of `ApprovalGate` is *not* "block the workflow until a human clicks". When the gate fires, the run **persists a checkpoint and exits**. Your code is free to notify whatever channel you want; the agent is parked, not waiting on a thread.
 
@@ -72,7 +72,7 @@ class SlackNotifier {
 
     void notify(String runId, String node, String reason) {
         String url = "https://your-app.example/approve/" + runId + "/" + node;
-        String msg = "*Approval needed* — `" + node + "`\n_" + reason + "_\n<" + url + "|Approve>";
+        String msg = "*Approval needed*: `" + node + "`\n_" + reason + "_\n<" + url + "|Approve>";
         rest.post().uri(webhook)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("text", msg))
@@ -88,7 +88,7 @@ That is the entire integration. No background queue, no separate worker, no UI. 
 
 1. Create a Slack incoming webhook on your workspace, copy the URL.
 2. `export SLACK_WEBHOOK_URL='https://hooks.slack.com/services/...'`
-3. Run the app. POST `/tickets` with a refund request — Slack pings you. Click the link, the agent finishes.
+3. Run the app. POST `/tickets` with a refund request: Slack pings you. Click the link, the agent finishes.
 
 ## Going further
 
@@ -98,7 +98,7 @@ The recipe stops at "it works". Three things to add when you put this in front o
 - **Idempotency.** If the human double-clicks, the second `resume` will run the node again. From 1.2.0, build the graph with `exclusiveResume(true)` and the second call fails before the node runs: see [One caller at a time](durable-runs.md#one-caller-at-a-time).
 - **Reject path.** Add `GET /reject/{runId}/{node}` that calls `store.delete(runId)` or transitions the workflow elsewhere. Right now "not approving" just means the checkpoint sits there.
 
-For richer Slack UX (block kit buttons, interactivity payloads), the same pattern applies — the only thing that changes is `SlackNotifier`. The graph side stays identical.
+For richer Slack UX (block kit buttons, interactivity payloads), the same pattern applies: the only thing that changes is `SlackNotifier`. The graph side stays identical.
 
 ## Why this design
 
@@ -106,6 +106,6 @@ This is the difference the early Reddit critique flagged: "synchronous approval 
 
 - the agent's thread is never blocked waiting for a human
 - the operator's latency is whatever your async channel costs (Slack, email, push), not idle compute
-- the gate is opt-in per node — flows that don't need it pay nothing
+- the gate is opt-in per node: flows that don't need it pay nothing
 
 See [`ApprovalGate` docs](../approval-gate.md) for the full SPI.

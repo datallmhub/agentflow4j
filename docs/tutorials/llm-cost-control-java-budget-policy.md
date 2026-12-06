@@ -1,12 +1,12 @@
 ---
-description: "Tutorial: LLM cost control for Java agents with AF4J BudgetPolicy. Set per-run, per-node, and per-call limits — stop runaway spend before it hits your bill."
+description: "Tutorial: LLM cost control for Java agents with AF4J BudgetPolicy. Set per-run, per-node, and per-call limits and stop runaway spend before it hits your bill."
 ---
 
-# LLM cost control for Java agents — BudgetPolicy in practice
+# LLM cost control for Java agents: BudgetPolicy in practice
 
-An LLM agent that loops, retries, or fans out to multiple nodes can burn through your API budget in minutes. A ReAct agent that gets stuck in a reasoning loop, a graph that retries on every transient error without a cost ceiling, or a batch job that processes 10× more documents than expected — all of these become expensive surprises on your billing dashboard.
+An LLM agent that loops, retries, or fans out to multiple nodes can burn through your API budget in minutes. A ReAct agent that gets stuck in a reasoning loop, a graph that retries on every transient error without a cost ceiling, or a batch job that processes 10× more documents than expected: all of these become expensive surprises on your billing dashboard.
 
-This tutorial shows how to use `BudgetPolicy` in [AF4J](https://github.com/datallmhub/agentflow4j) to put hard limits on what every agent run can spend — per run, per node, or per individual LLM call.
+This tutorial shows how to use `BudgetPolicy` in [AF4J](https://github.com/datallmhub/agentflow4j) to put hard limits on what every agent run can spend: per run, per node, or per individual LLM call.
 
 ---
 
@@ -23,11 +23,11 @@ if (countTokens(prompt) > 4000) {
 This misses most of the real problems:
 
 - A graph with 10 nodes each making 2 calls can be within per-call token limits but wildly over budget for the run
-- Prices vary by model — 4000 tokens on GPT-4o costs 20× what the same prompt costs on Mistral
-- Retry loops multiply cost — 3 retries on a 3-node graph can be 9× the baseline cost
+- Prices vary by model: 4000 tokens on GPT-4o costs 20× what the same prompt costs on Mistral
+- Retry loops multiply cost: 3 retries on a 3-node graph can be 9× the baseline cost
 - You catch the problem after you've paid, not before
 
-`BudgetPolicy` operates on **estimated cost in currency**, not tokens. It enforces limits before calls are made, during execution — not on your bill at the end of the month.
+`BudgetPolicy` operates on **estimated cost in currency**, not tokens. It enforces limits before calls are made, during execution, not on your bill at the end of the month.
 
 ---
 
@@ -75,7 +75,7 @@ AgentGraph graph = AgentGraph.builder()
     .build();
 ```
 
-If `research` + `draft` together spend $0.48 and `review` is estimated to cost $0.05, the run aborts before `review` executes — you never see a bill for $0.53.
+If `research` + `draft` together spend $0.48 and `review` is estimated to cost $0.05, the run aborts before `review` executes: you never see a bill for $0.53.
 
 ### Per-node limit
 
@@ -89,13 +89,13 @@ Useful when one node uses a powerful (expensive) model while the rest use a chea
 
 ### Per-call limit
 
-The finest granularity — catch a single runaway prompt:
+The finest granularity, to catch a single runaway prompt:
 
 ```java
 .budgetPolicy(BudgetPolicy.perCall(0.02, estimator, meter))
 ```
 
-### Hierarchical — all three at once
+### Hierarchical: all three at once
 
 Most production configurations want all three:
 
@@ -115,8 +115,8 @@ BudgetLimits limits = BudgetLimits.builder()
 
 `BudgetPolicy` needs two collaborators:
 
-- **`CostEstimator`** — estimates cost *before* a call, based on model and prompt length
-- **`CostMeter`** — records actual cost *after* a call, based on the response's usage data
+- **`CostEstimator`**: estimates cost *before* a call, based on model and prompt length
+- **`CostMeter`**: records actual cost *after* a call, based on the response's usage data
 
 Both are Spring beans provided by the `agentflow4j-starter` auto-configuration when a provider starter is on the classpath. You can also define custom implementations:
 
@@ -147,7 +147,7 @@ public class ContentService {
             AgentResult result = graph.invoke(AgentContext.of(topic));
             return ContentResult.of(result.context().get(OUTPUT));
         } catch (BudgetExceededException e) {
-            log.warn("Run aborted: budget exceeded — scope={}, limit={}, actual={}",
+            log.warn("Run aborted: budget exceeded, scope={}, limit={}, actual={}",
                 e.scope(), e.limit(), e.actual());
             return ContentResult.budgetExceeded(e.actual());
         }
@@ -161,14 +161,14 @@ The exception carries `scope()` (PER_RUN / PER_NODE / PER_CALL), `limit()` (your
 
 ## Cost-aware retry
 
-The most dangerous combination is a retry loop without a budget limit. By default `RetryPolicy` retries on any error — including `BudgetExceededException`. Fix this by configuring the `FailureClassifier`:
+The most dangerous combination is a retry loop without a budget limit. By default `RetryPolicy` retries on any error, including `BudgetExceededException`. Fix this by configuring the `FailureClassifier`:
 
 ```java
 RetryPolicy retryPolicy = RetryPolicy.exponential(3, Duration.ofSeconds(2))
     .withClassifier(FailureClassifier.defaults());
 ```
 
-`FailureClassifier.defaults()` marks `BudgetExceededException` as `OVER_BUDGET` — the policy stops retrying immediately instead of re-running an already expensive node three more times.
+`FailureClassifier.defaults()` marks `BudgetExceededException` as `OVER_BUDGET`: the policy stops retrying immediately instead of re-running an already expensive node three more times.
 
 You can also define custom rules:
 
@@ -192,7 +192,7 @@ Every run emits Micrometer metrics that your existing dashboards can read:
 | `agentflow4j.node.cost` | Cost of a single node execution |
 | `agentflow4j.budget.exceeded` | Count of runs aborted by budget policy |
 
-In Grafana, alert when `agentflow4j.budget.exceeded` exceeds your threshold — you'll know before the next billing period.
+In Grafana, alert when `agentflow4j.budget.exceeded` exceeds your threshold: you'll know before the next billing period.
 
 ---
 
@@ -251,6 +251,6 @@ public class ResearchService {
 
 ## Next steps
 
-- **[Checkpoint and resume](../recipes/durable-runs.md)** — if a budget-exceeded run needs to be retried manually with a different model, checkpoint lets you pick up where it stopped
-- **[Observability](../observability.md)** — Micrometer tags and dashboard queries for spend by agent, model, and run type
-- **[Resilience & retry](../resilience.md)** — full `RetryPolicy` + `FailureClassifier` reference
+- **[Checkpoint and resume](../recipes/durable-runs.md)**: if a budget-exceeded run needs to be retried manually with a different model, checkpoint lets you pick up where it stopped
+- **[Observability](../observability.md)**: Micrometer tags and dashboard queries for spend by agent, model, and run type
+- **[Resilience & retry](../resilience.md)**: full `RetryPolicy` + `FailureClassifier` reference

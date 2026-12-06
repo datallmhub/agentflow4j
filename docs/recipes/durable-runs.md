@@ -1,4 +1,4 @@
-# Durable runs — crash mid-workflow, resume where you left off
+# Durable runs: crash mid-workflow, resume where you left off
 
 The most common question about agent runtimes: *"what happens if a step fails in the middle?"*
 
@@ -23,7 +23,7 @@ JdbcCheckpointStore store =
 store.createTableIfMissing();
 ```
 
-(For Redis: `new RedisCheckpointStore(redisOperations, codec)` — same `CheckpointStore` interface, nothing else changes.)
+(For Redis: `new RedisCheckpointStore(redisOperations, codec)`, same `CheckpointStore` interface, nothing else changes.)
 
 ## Run with a runId
 
@@ -40,15 +40,15 @@ AgentGraph graph = AgentGraph.builder()
 AgentResult result = graph.invoke(AgentContext.of("ticket-42"), RunOptions.ofRunId("run-42"));
 ```
 
-`plan` runs and writes `ROUTE=team-A` to state. `approve` returns `AgentResult.interrupted("need human approval")`. The graph persists a checkpoint whose `nextNode` is `approve`, with the state captured, and returns — `dispatch` never fires.
+`plan` runs and writes `ROUTE=team-A` to state. `approve` returns `AgentResult.interrupted("need human approval")`. The graph persists a checkpoint whose `nextNode` is `approve`, with the state captured, and returns: `dispatch` never fires.
 
 ```java
 result.isInterrupted();                          // true
 store.load("run-42").orElseThrow().nextNode();   // "approve"
-store.load("run-42").orElseThrow().context().get(ROUTE);  // "team-A" — survived serialization
+store.load("run-42").orElseThrow().context().get(ROUTE);  // "team-A": it survived serialization
 ```
 
-## Resume — even after a full restart
+## Resume, even after a full restart
 
 The checkpoint is the only thing that needs to survive. You can rebuild the graph from scratch (new process, new agent instances) and resume off the store:
 
@@ -60,7 +60,7 @@ done.text();   // "dispatched to team-A"
 ```
 
 What happens:
-- `plan` does **not** re-run — it already completed before the checkpoint
+- `plan` does **not** re-run: it already completed before the checkpoint
 - `approve` re-enters (it's the node that interrupted), now sees the human's message and proceeds
 - `dispatch` runs with the state restored from the checkpoint (`ROUTE=team-A`)
 - on success, the checkpoint is **deleted** automatically
@@ -96,14 +96,14 @@ A store of your own gets the same guarantee by overriding `saveIfUnchanged`; wit
 
 | Failure | Behaviour |
 |---|---|
-| **Transient** (network blip, rate limit) | `RetryPolicy` retries with backoff — `RetryPolicy.exponential(3, Duration.ofMillis(200))`, per-node override, predicate for which exceptions are worth retrying |
+| **Transient** (network blip, rate limit) | `RetryPolicy` retries with backoff: `RetryPolicy.exponential(3, Duration.ofMillis(200))`, per-node override, predicate for which exceptions are worth retrying |
 | **Crash mid-run** (JVM dies at step 3 of 5) | `resume(runId)` picks up at step 3; steps 1–2 don't re-run |
 | **Permanent** (bad input, logic error) | `ErrorPolicy` decides: `FAIL_FAST` stops with the error surfaced, `SKIP_NODE` logs and continues |
 
-Combine them: a flaky step retries, a crashed run resumes, an unrecoverable step stops cleanly — and the [run log](../run-log.md) shows exactly which node failed and why.
+Combine them: a flaky step retries, a crashed run resumes, an unrecoverable step stops cleanly, and the [run log](../run-log.md) shows exactly which node failed and why.
 
 ## See also
 
-- [Resilience & error handling](../resilience.md) — RetryPolicy, ErrorPolicy, circuit breaker
-- [Approval gate](../approval-gate.md) — the human-in-the-loop variant of "interrupt then resume"
-- [Run log](../run-log.md) — the timeline that makes a failed run debuggable
+- [Resilience & error handling](../resilience.md): RetryPolicy, ErrorPolicy, circuit breaker
+- [Approval gate](../approval-gate.md): the human-in-the-loop variant of "interrupt then resume"
+- [Run log](../run-log.md): the timeline that makes a failed run debuggable

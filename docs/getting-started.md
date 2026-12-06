@@ -6,7 +6,7 @@ description: "Get started with AF4J: add the dependency to your Spring app, writ
 
 This page takes you from an empty Spring project to a running multi-agent graph. Three steps: add the dependency, write a first agent, then compose a graph.
 
-> Just want to see it run without integrating anything? Clone the repo and run the bundled demo — see [Try it in 5 minutes](index.md#try-the-demo-in-5-minutes).
+> Just want to see it run without integrating anything? Clone the repo and run the bundled demo: see [Try it in 5 minutes](index.md#try-the-demo-in-5-minutes).
 
 ## Requirements
 
@@ -42,7 +42,7 @@ The `agentflow4j-starter` pulls in the core, graph and squad modules plus the Sp
 
 ## 2. Your first agent (no LLM required)
 
-An `Agent` is a single functional method: `AgentResult execute(AgentContext)`. The smallest possible agent is a lambda — runs instantly, no API key, ideal for wiring tests:
+An `Agent` is a single functional method: `AgentResult execute(AgentContext)`. The smallest possible agent is a lambda. It runs instantly, with no API key, which makes it ideal for wiring tests:
 
 ```java
 import io.github.datallmhub.agentflow4j.core.Agent;
@@ -108,7 +108,7 @@ AgentResult answer = assistant.execute(
         AgentContext.of("Explain backpressure in one sentence."));
 ```
 
-See [LLM providers](llm-providers.md) to switch to OpenAI, Anthropic, Gemini or local Ollama — it's a one-dependency change, the agent code stays the same.
+See [LLM providers](llm-providers.md) to switch to OpenAI, Anthropic, Gemini or local Ollama: it's a one-dependency change, the agent code stays the same.
 
 ## 4. Compose a graph
 
@@ -130,12 +130,12 @@ AgentGraph graph = AgentGraph.builder()
 AgentResult result = graph.invoke(AgentContext.of("My invoice looks wrong"));
 ```
 
-From here you can add typed state passed between nodes, conditional edges, retries, and governance gates — without writing orchestration glue.
+From here you can add typed state passed between nodes, conditional edges, retries, and governance gates, without writing orchestration glue.
 
 ## Next steps
 
 - **[Cookbook](https://github.com/datallmhub/agentflow4j-cookbook)**: eleven runnable Java recipes, from a RAG agent to a governed OpenHands workflow, each a self-contained Maven module.
-- **[Two API levels](two-api-levels.md)** — when to use the high-level Squad API vs the low-level Graph API.
-- **[Typed state](state.md)** — share data between nodes with `StateKey<T>` instead of `Map<String, Object>`.
-- **[Governance](tool-policy.md)** — cap spend, restrict tools, protect state, and require human approval.
-- **[Resilience](resilience.md)** — retries, circuit breakers, and budget-aware cost gates.
+- **[Two API levels](two-api-levels.md)**: when to use the high-level Squad API vs the low-level Graph API.
+- **[Typed state](state.md)**: share data between nodes with `StateKey<T>` instead of `Map<String, Object>`.
+- **[Governance](tool-policy.md)**: cap spend, restrict tools, protect state, and require human approval.
+- **[Resilience](resilience.md)**: retries, circuit breakers, and budget-aware cost gates.

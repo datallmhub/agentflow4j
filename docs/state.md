@@ -1,6 +1,6 @@
 # Typed state
 
-Most agent frameworks store shared state as `Map<String, Object>` — fast to write, painful to debug. AF4J uses `StateKey<T>` for compile-time typed access.
+Most agent frameworks store shared state as `Map<String, Object>`: fast to write, painful to debug. AF4J uses `StateKey<T>` for compile-time typed access.
 
 ## Declaring keys
 
@@ -17,7 +17,7 @@ A `StateKey` carries a logical name *and* a Java type. The type is enforced when
 // write
 AgentContext ctx = context.with(CONFIDENCE, 0.85);
 
-// read — no cast needed
+// read: no cast needed
 double score = ctx.get(CONFIDENCE);
 ```
 
@@ -37,4 +37,4 @@ Agent classifier = ctx -> {
 };
 ```
 
-This is the single-writer-per-step pattern: only the running node can produce updates, never a sibling. Concurrent agents in a `ParallelAgent` therefore see snapshots, not shared mutables — eliminating an entire class of multi-agent coordination bugs.
+This is the single-writer-per-step pattern: only the running node can produce updates, never a sibling. Concurrent agents in a `ParallelAgent` therefore see snapshots, not shared mutables, eliminating an entire class of multi-agent coordination bugs.

@@ -22,7 +22,7 @@ agentflow4j:
 
 ## Custom listeners
 
-`AgentListener` is the underlying SPI. Implement it and register the bean to plug your own observability — logs, traces, audit log, anything.
+`AgentListener` is the underlying SPI. Implement it and register the bean to plug your own observability: logs, traces, audit log, anything.
 
 ```java
 @Bean
