@@ -1,5 +1,5 @@
 ---
-description: "Swap LLM provider in AF4J with two lines of config: Mistral, OpenAI (GPT), Anthropic Claude, Google Vertex Gemini or a local Ollama. Spring AI handles the auto-configuration; agent code stays unchanged."
+description: "Swap LLM provider in AF4J with two lines of config: Mistral, OpenAI (GPT), Anthropic Claude, Google Gemini or a local Ollama. Spring AI handles the auto-configuration; agent code stays unchanged."
 ---
 
 # LLM providers: swap freely
@@ -17,7 +17,7 @@ Every paid provider follows the same flow: sign in to their console, create a ke
 | **Mistral** | <https://console.mistral.ai/api-keys/> | `export MISTRAL_API_KEY="sk-..."` |
 | **OpenAI** | <https://platform.openai.com/api-keys> | `export OPENAI_API_KEY="sk-..."` |
 | **Anthropic** | <https://console.anthropic.com/settings/keys> | `export ANTHROPIC_API_KEY="sk-ant-..."` |
-| **Google Vertex** | <https://console.cloud.google.com/> | `gcloud auth application-default login` (no key, uses ADC) |
+| **Google Gemini** | <https://aistudio.google.com/apikey> | `export GEMINI_API_KEY="..."` |
 | **Ollama** (local) | none | no key needed: run `ollama serve` locally |
 
 A few practical notes:
@@ -101,29 +101,26 @@ spring:
           temperature: 0.3
 ```
 
-### Google (Vertex AI Gemini)
+### Google (Gemini)
 
 ```xml
 <dependency>
     <groupId>org.springframework.ai</groupId>
-    <artifactId>spring-ai-starter-model-vertex-ai-gemini</artifactId>
+    <artifactId>spring-ai-starter-model-google-genai</artifactId>
 </dependency>
 ```
 
 ```yaml
 spring:
   ai:
-    vertex:
-      ai:
-        gemini:
-          project-id: ${GOOGLE_PROJECT_ID}
-          location: us-central1
-          chat:
-            options:
-              model: gemini-1.5-flash
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY}
+        chat:
+          model: gemini-2.5-flash
 ```
 
-Authentication uses [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials): `gcloud auth application-default login` for local, or a service account in production.
+With an API key the starter calls the Gemini Developer API, and no Google Cloud project is needed. To go through Vertex AI instead, leave `api-key` out and set `project-id` and `location` at the same level. Authentication then uses [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials), which the application needs at startup: `gcloud auth application-default login` for local, or a service account in production.
 
 ### Ollama (local, no key)
 

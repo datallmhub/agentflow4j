@@ -12,7 +12,7 @@ License: Apache 2.0. Package: `io.github.datallmhub:agentflow4j-starter` on Mave
 
 - [Home / overview](https://datallmhub.github.io/agentflow4j/): site landing with the comparison table and the 30-second quickstart
 - [Two API levels](https://datallmhub.github.io/agentflow4j/two-api-levels/): the Squad API (CoordinatorAgent + ExecutorAgent) vs the Graph API (AgentGraph with nodes and edges), when to use which
-- [LLM providers](https://datallmhub.github.io/agentflow4j/llm-providers/): how to swap between Mistral, OpenAI, Anthropic Claude, Google Vertex Gemini and a local Ollama via Spring AI starters
+- [LLM providers](https://datallmhub.github.io/agentflow4j/llm-providers/): how to swap between Mistral, OpenAI, Anthropic Claude, Google Gemini and a local Ollama via Spring AI starters
 - [Typed state](https://datallmhub.github.io/agentflow4j/state/): the `StateKey<T>` pattern that replaces `Map<String, Object>` for typed shared state across agents
 
 ## Governance
