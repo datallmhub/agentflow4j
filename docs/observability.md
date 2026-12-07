@@ -55,6 +55,17 @@ Every hook has an empty default, so a listener overrides only what it needs. The
 
 A listener that throws is logged and skipped: it never fails the run.
 
+## Graph visualization
+
+`AgentGraph.toDot()` exports the graph structure as a [Graphviz DOT](https://graphviz.org/doc/info/lang.html) string. Paste the output into any DOT renderer — for example [GraphvizOnline](https://dreampuf.github.io/GraphvizOnline/).
+
+```java
+String dot = graph.toDot();
+System.out.println(dot);
+```
+
+The output highlights the entry node with a bold border, renders conditional edges as dashed lines and `OnResult` edges as dotted lines, and shows rejection routes in red. Graph-level policies (ApprovalGate, ErrorPolicy, StatePolicy) appear as a label when non-default.
+
 ```java
 @Bean
 AgentListener approvalNotifier(SlackClient slack) {
