@@ -84,6 +84,7 @@ nav:
       - Two API levels: two-api-levels.md
       - LLM providers: llm-providers.md
       - Typed state: state.md
+      - Using AF4J from Kotlin: kotlin.md
   - Governance:
       - Tool policy: tool-policy.md
       - MCP tools: mcp.md
