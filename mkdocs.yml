@@ -1,5 +1,5 @@
-site_name: AF4J
-site_description: Build multi-agent AI workflows in Java. Run them in production with security, governance, resilience, and FinOps — built into every execution, JVM-native, Spring-powered.
+site_name: AgentFlow4J (AF4J)
+site_description: AgentFlow4J is a Java framework for building AI agents and running them as multi-agent workflows on top of Spring AI, with checkpoints, human approval, tool policies and budget limits built in.
 site_url: https://datallmhub.github.io/agentflow4j/
 site_author: agentflow4j
 
@@ -100,7 +100,7 @@ nav:
       - "Stop your agent burning $1000 overnight": tutorials/stop-your-agent-burning-money.md
       - "Multi-agent workflow in Java with Spring AI": tutorials/multi-agent-workflow-java-spring-ai.md
       - "Human-in-the-loop approval in Java AI agents": tutorials/human-in-the-loop-java-ai-agents.md
-      - "LLM cost control for Java agents — BudgetPolicy": tutorials/llm-cost-control-java-budget-policy.md
+      - "LLM cost control for Java agents: BudgetPolicy": tutorials/llm-cost-control-java-budget-policy.md
       - "Checkpoint and resume agent workflows in Spring Boot": tutorials/checkpoint-resume-agent-spring-boot.md
   - Testing: testing.md
   - Validation: validation.md

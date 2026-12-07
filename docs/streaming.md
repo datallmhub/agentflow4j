@@ -27,7 +27,7 @@ graph.invokeStream(AgentContext.of("hello"))
 | `ToolCallStart(name, args)` | A tool/function is about to execute |
 | `ToolCallEnd(record)` | A tool/function returned a result |
 | `NodeTransition(from, to)` | The graph moves from one node to the next |
-| `Completed(result)` | Terminal event — carries the final `AgentResult` |
+| `Completed(result)` | Terminal event: carries the final `AgentResult` |
 
 ## Use cases
 

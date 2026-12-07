@@ -2,15 +2,15 @@
 description: "Swap LLM provider in AF4J with two lines of config: Mistral, OpenAI (GPT), Anthropic Claude, Google Vertex Gemini or a local Ollama. Spring AI handles the auto-configuration; agent code stays unchanged."
 ---
 
-# LLM providers — swap freely
+# LLM providers: swap freely
 
-AF4J builds on top of Spring AI. Anything Spring AI auto-configures as a `ChatModel` works as the brain of an `ExecutorAgent` — Mistral, OpenAI, Anthropic Claude, Google Gemini, a local Ollama, your own. Switching is just **two changes**: the starter dependency, and the API key property.
+AF4J builds on top of Spring AI. Anything Spring AI auto-configures as a `ChatModel` works as the brain of an `ExecutorAgent`: Mistral, OpenAI, Anthropic Claude, Google Gemini, a local Ollama, your own. Switching is just **two changes**: the starter dependency, and the API key property.
 
 The playground's `llm` bean is provider-agnostic. It receives whatever `ChatModel` Spring AI built; you decide which one.
 
 ## Getting an API key
 
-Every paid provider follows the same flow: sign in to their console, create a key, export it as an environment variable. AF4J **never reads the key from a file** — it stays in your shell, out of the repo.
+Every paid provider follows the same flow: sign in to their console, create a key, export it as an environment variable. AF4J **never reads the key from a file**: it stays in your shell, out of the repo.
 
 | Provider | Console URL | Environment variable |
 |---|---|---|
@@ -18,14 +18,14 @@ Every paid provider follows the same flow: sign in to their console, create a ke
 | **OpenAI** | <https://platform.openai.com/api-keys> | `export OPENAI_API_KEY="sk-..."` |
 | **Anthropic** | <https://console.anthropic.com/settings/keys> | `export ANTHROPIC_API_KEY="sk-ant-..."` |
 | **Google Vertex** | <https://console.cloud.google.com/> | `gcloud auth application-default login` (no key, uses ADC) |
-| **Ollama** (local) | — | no key needed — run `ollama serve` locally |
+| **Ollama** (local) | none | no key needed: run `ollama serve` locally |
 
 A few practical notes:
 
-- **Mistral** offers a generous free tier on `mistral-small` — enough to try the playground without spending anything.
+- **Mistral** offers a generous free tier on `mistral-small`, enough to try the playground without spending anything.
 - **OpenAI / Anthropic** require billing setup before keys work; both have minimal-credit plans for experimentation.
 - Treat the key like a password. **Don't paste it into chat tools, screenshots or commit messages.** If you ever expose one, rotate it in the provider's console immediately.
-- The samples ship with `api-key: ${MISTRAL_API_KEY}` — Spring resolves the placeholder from your shell at startup. The key is never persisted in the repo.
+- The samples ship with `api-key: ${MISTRAL_API_KEY}`: Spring resolves the placeholder from your shell at startup. The key is never persisted in the repo.
 
 Once exported, run the playground in the same shell:
 
@@ -39,7 +39,7 @@ The `llm` agent will appear in the playground dropdown, backed by the real model
 
 ## The swap recipe
 
-For each provider, drop in the matching dependency and set the matching property. Pick one — putting multiple model starters on the same classpath is supported, but Spring AI will then need an explicit selector. For a sample, one provider at a time is the cleanest setup.
+For each provider, drop in the matching dependency and set the matching property. Pick one: putting multiple model starters on the same classpath is supported, but Spring AI will then need an explicit selector. For a sample, one provider at a time is the cleanest setup.
 
 ### Mistral (default in the playground)
 
@@ -123,7 +123,7 @@ spring:
               model: gemini-1.5-flash
 ```
 
-Authentication uses [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials) — `gcloud auth application-default login` for local, or a service account in production.
+Authentication uses [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials): `gcloud auth application-default login` for local, or a service account in production.
 
 ### Ollama (local, no key)
 
@@ -144,19 +144,19 @@ spring:
           model: llama3.1
 ```
 
-Run `ollama serve` locally and `ollama pull llama3.1` first. No key, no rate limit, fully on your machine — ideal for governance-sensitive workflows.
+Run `ollama serve` locally and `ollama pull llama3.1` first. No key, no rate limit, fully on your machine, ideal for governance-sensitive workflows.
 
 ## Nothing else changes
 
 Once the `ChatModel` bean is in the context, every part of AF4J keeps working unchanged:
 
-- `ExecutorAgent.builder().chatClient(ChatClient.builder(chatModel).build())` — same code, any provider
-- `CoordinatorAgent` routing via `RoutingStrategy.llmDriven(chatClient)` — same code
-- `BudgetPolicy`, `ToolPolicy`, `StatePolicy`, `ApprovalGate` — provider-independent
-- The run log, checkpoints, retries, circuit breaker — provider-independent
+- `ExecutorAgent.builder().chatClient(ChatClient.builder(chatModel).build())`: same code, any provider
+- `CoordinatorAgent` routing via `RoutingStrategy.llmDriven(chatClient)`: same code
+- `BudgetPolicy`, `ToolPolicy`, `StatePolicy`, `ApprovalGate`: provider-independent
+- The run log, checkpoints, retries, circuit breaker: provider-independent
 
 This is the point of building on Spring AI: the provider is a swap, not a rewrite.
 
 ## Multi-provider in one app
 
-You can mix providers in the same graph — e.g., a cheap model for triage, a strong model for synthesis. Inject two distinct `ChatModel` beans (use Spring's `@Qualifier`) and pass each to the relevant `ExecutorAgent`. Spring AI's docs cover the multi-bean setup; from AF4J's perspective each agent simply takes a `ChatClient`.
+You can mix providers in the same graph, for example a cheap model for triage, a strong model for synthesis. Inject two distinct `ChatModel` beans (use Spring's `@Qualifier`) and pass each to the relevant `ExecutorAgent`. Spring AI's docs cover the multi-bean setup; from AF4J's perspective each agent simply takes a `ChatClient`.

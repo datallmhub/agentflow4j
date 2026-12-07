@@ -2,7 +2,7 @@
 
 The `agentflow4j-test` module ships two helpers that let you exercise graphs entirely offline: `MockAgent` and `TestGraph`.
 
-## MockAgent — scripted responses
+## MockAgent: scripted responses
 
 ```java
 MockAgent mock = MockAgent.builder()
@@ -13,7 +13,7 @@ MockAgent mock = MockAgent.builder()
 
 `MockAgent` returns the queued responses in order. Use `MockAgent.returning("done")` for a single-shot mock.
 
-## TestGraph — trace a graph end-to-end
+## TestGraph: trace a graph end-to-end
 
 ```java
 TestGraph.Trace trace = TestGraph.trace(

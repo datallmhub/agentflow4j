@@ -1,14 +1,14 @@
 ---
-description: "Tutorial: stop your AI agent from burning $1000 overnight on a paid API or running shell.execute. End-to-end walkthrough of AF4J's four governance gates — budget, tool, state, approval — in Java/Spring."
+description: "Tutorial: stop your AI agent from burning $1000 overnight on a paid API or running shell.execute. End-to-end walkthrough of AF4J's four governance gates (budget, tool, state, approval) in Java/Spring."
 ---
 
 # Stop your AI agent from burning $1000 overnight
 
-Most Java agent frameworks treat the agent as fully trusted: it can call any tool, mutate any state, and loop on a paid API as many times as it likes. That's fine in a demo. In production it's a money leak — and occasionally a security incident.
+Most Java agent frameworks treat the agent as fully trusted: it can call any tool, mutate any state, and loop on a paid API as many times as it likes. That's fine in a demo. In production it's a money leak, and occasionally a security incident.
 
-Here's a real failure mode that motivated this tutorial: a five-agent system ran for 90 days. One night, a single agent retried a paid API **23 times** against a transient error, at $0.05/call, before anyone noticed. Small money — but the retry policy was *blind to cost*. Multiply by a bigger price tag or a `shell.execute` tool and it stops being funny.
+Here's a real failure mode that motivated this tutorial: a five-agent system ran for 90 days. One night, a single agent retried a paid API **23 times** against a transient error, at $0.05/call, before anyone noticed. Small money, but the retry policy was *blind to cost*. Multiply by a bigger price tag or a `shell.execute` tool and it stops being funny.
 
-This tutorial shows how to make an agent **governed by default** with [AF4J](https://github.com/datallmhub/agentflow4j): cap its spend, block dangerous tools, protect sensitive state, and require a human signature before high-stakes actions — without writing orchestration glue.
+This tutorial shows how to make an agent **governed by default** with [AF4J](https://github.com/datallmhub/agentflow4j): cap its spend, block dangerous tools, protect sensitive state, and require a human signature before high-stakes actions, without writing orchestration glue.
 
 We'll build a customer-support agent that can issue refunds, then lock it down step by step.
 
@@ -38,9 +38,9 @@ graph.invoke(AgentContext.of("Refund my duplicate $5000 charge"));
 
 If the LLM hallucinates a $5000 transfer, or retries a paid lookup 20 times, you find out on the invoice.
 
-## 2. Cap the spend — `BudgetPolicy`
+## 2. Cap the spend: `BudgetPolicy`
 
-A `BudgetPolicy` gates **before every call, including retries**. Limits are currency-agnostic — you supply a cost estimator and meter, so "cost" can be dollars, tokens, or call counts.
+A `BudgetPolicy` gates **before every call, including retries**. Limits are currency-agnostic: you supply a cost estimator and meter, so "cost" can be dollars, tokens, or call counts.
 
 ```java
 double dollarsPerToken = 0.002 / 1000.0;
@@ -64,7 +64,7 @@ AgentGraph.builder()
 
 A $5 call against a $2 budget now **fails fast** instead of executing. The breach surfaces as an `InterruptRequest` (reason `budget.exceeded:RUN`), so you can pause, alert, and resume after raising the limit rather than just crashing.
 
-## 3. Block dangerous tools — `ToolPolicy`
+## 3. Block dangerous tools: `ToolPolicy`
 
 Tool access is gated on the agent that owns the tools. Allow what you trust, deny the rest:
 
@@ -89,7 +89,7 @@ ToolPolicy noBigRefunds = ToolPolicy.when(
         "refunds above 1000 require approval");
 ```
 
-## 4. Protect sensitive state — `StatePolicy`
+## 4. Protect sensitive state: `StatePolicy`
 
 Agents share typed state via `StateKey<T>`. A `StatePolicy` controls which keys a node may write:
 
@@ -100,9 +100,9 @@ AgentGraph.builder()
         .build();
 ```
 
-Now no node can flip `payment.confirmed` to `true` on its own — only a dedicated, reviewed node may. A denied write surfaces as an error the graph's `ErrorPolicy` handles (fail fast, retry, or skip).
+Now no node can flip `payment.confirmed` to `true` on its own: only a dedicated, reviewed node may. A denied write surfaces as an error the graph's `ErrorPolicy` handles (fail fast, retry, or skip).
 
-## 5. Require a human — `ApprovalGate`
+## 5. Require a human: `ApprovalGate`
 
 For genuinely high-stakes actions, pause and wait for a person. This reuses the framework's checkpoint mechanism, so the workflow survives a restart while it waits:
 
@@ -155,7 +155,7 @@ Four gates, four lines. Each one is opt-in and a no-op by default, so you adopt 
 
 ## Why this matters
 
-Production AI workflows are long-running, stateful, and capable of side effects. "It worked in the demo" is not a safety model. Governed execution turns *hope the agent behaves* into *the runtime enforces it* — which is the difference between a prototype and something you can put in front of real customers and real money.
+Production AI workflows are long-running, stateful, and capable of side effects. "It worked in the demo" is not a safety model. Governed execution turns *hope the agent behaves* into *the runtime enforces it*, which is the difference between a prototype and something you can put in front of real customers and real money.
 
 Full runnable example: [`SupportTriageDemo`](https://github.com/datallmhub/agentflow4j/blob/main/agentflow4j-samples/src/main/java/io/github/datallmhub/agentflow4j/samples/SupportTriageDemo.java) in the repo. Docs: [Tool policy](../tool-policy.md) · [State policy](../state-policy.md) · [Approval gate](../approval-gate.md) · [Budget policy](../resilience.md#6-budget-policy-cost-gate).
 

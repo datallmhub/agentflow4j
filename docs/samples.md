@@ -34,4 +34,4 @@ mvn -pl agentflow4j-samples -am exec:java \
     -Dexec.mainClass=io.github.datallmhub.agentflow4j.samples.playground.PlaygroundDemo
 ```
 
-Open <http://localhost:8080/playground> — pick an agent in the dropdown, chat, watch tokens stream in.
+Open <http://localhost:8080/playground>, then pick an agent in the dropdown, chat, watch tokens stream in.

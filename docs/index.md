@@ -1,14 +1,14 @@
 ---
-description: "AF4J is a framework and runtime for governed, stateful multi-agent systems on the JVM. Human approvals, checkpoints, budget controls, tool policies and durable execution built for Spring."
+description: "AgentFlow4J (AF4J) is a Java framework for building AI agents and running them as multi-agent workflows on top of Spring AI, with checkpoints, human approval, tool policies and budget limits built in."
 ---
 
-# AF4J
+# AgentFlow4J (AF4J)
 
 **Build AI agents you can trust in production.**
 
-AF4J is a framework and runtime for governed, stateful multi-agent systems on the JVM.
+AgentFlow4J is a Java framework for building AI agents and running them as multi-agent workflows on top of Spring AI. It runs inside your Spring Boot application: there is no separate server to deploy or operate.
 
-Human approvals · Checkpoints · Budget controls · Tool policies · Durable execution
+**Build** agents and connect them in a graph · **Govern** their tools, state and spend · **Run** them with checkpoints and human approval
 
 [:material-rocket-launch: Get started](getting-started.md){ .md-button .md-button--primary }
 [:material-book-open: Core concepts](concepts.md){ .md-button }
@@ -31,11 +31,14 @@ Human approvals · Checkpoints · Budget controls · Tool policies · Durable ex
 | Capability | What it does | AF4J |
 |---|---|---|
 | **Multi-agent orchestration** | Build agent teams with routing and fan-out | `AgentGraph`, `CoordinatorAgent`, `ParallelAgent` |
-| **Governance** | Control what agents can call, change, or spend | `ToolPolicy`, `StatePolicy`, `BudgetPolicy`, `ApprovalGate` |
+| **Governance** | Control what agents can call, change, or spend | `ToolPolicy`, `StatePolicy`, `BudgetPolicy` |
 | **Durable execution** | Survive restarts, resume from last checkpoint | `JdbcCheckpointStore`, `RedisCheckpointStore` |
 | **Human-in-the-loop** | Pause before critical actions, resume on approval | `ApprovalGate` |
 | **Resilience** | Classify failures, retry smart, route to fallback | `RetryPolicy`, `FailureClassifier`, `BudgetAwareRouter` |
-| **Observability** | Metrics, run logs, streaming events | Micrometer, `RunLog`, `Flux<AgentEvent>` |
+| **Parallel branches** | Run independent branches at the same time, with a result that never depends on which one finished first | fan-out on direct edges, `maxConcurrency`, `StateConflictException` |
+| **MCP tools** | Put the tools of an MCP server under the same `ToolPolicy` | `ExecutorAgent.toolProviders(...)` |
+| **Coding agent** | Hand a coding task to OpenHands under the same rules | `OpenHandsAgent` |
+| **Observability** | Metrics, run logs, lifecycle hooks, streaming events | Micrometer, `RunLog`, `AgentListener`, `Flux<AgentEvent>` |
 
 ---
 
@@ -52,6 +55,8 @@ AF4J is on [Maven Central](https://central.sonatype.com/artifact/io.github.datal
 ```
 
 See [Getting started](getting-started.md) for Gradle and the first agent.
+
+These pages follow `main`, which is ahead of the last release. What is not in 1.1.0 yet says "from 1.2.0" where it is described.
 
 ---
 

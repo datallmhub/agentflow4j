@@ -1,6 +1,6 @@
-# AF4J
+# AgentFlow4J (AF4J)
 
-> AF4J is a Java/Spring open-source runtime for stateful, multi-agent LLM workflows. It sits on top of Spring AI and provides graph-based execution, durable runs (JDBC/Redis checkpoints, crash-resume), and four built-in governance gates — tool access, state writes, cost budget, and human approval. Java-first, Spring-native, code-first DSL, no sidecar and no YAML policy files.
+> AgentFlow4J (AF4J) is an open-source Java framework for building AI agents and running them as multi-agent workflows on top of Spring AI. It provides graph-based execution, durable runs (JDBC/Redis checkpoints, crash-resume), and four built-in governance gates: tool access, state writes, cost budget, and human approval. Java-first, Spring-native, code-first DSL, no sidecar and no YAML policy files.
 
 The project's value proposition: where most agent frameworks treat agents as fully trusted, AF4J treats them as **untrusted by default** and lets you compose governance into the runtime alongside orchestration, in idiomatic Java.
 
@@ -19,18 +19,18 @@ License: Apache 2.0. Package: `io.github.datallmhub:agentflow4j-starter` on Mave
 
 - [Tool policy](https://datallmhub.github.io/agentflow4j/tool-policy/): allow/deny lists and argument-aware rules for which tools an agent may call, denying for example `shell.execute` while permitting `web.search`
 - [State policy](https://datallmhub.github.io/agentflow4j/state-policy/): guard writes to specific `StateKey<T>` so sensitive keys like `payment.confirmed` cannot be flipped by an LLM
-- [Approval gate](https://datallmhub.github.io/agentflow4j/approval-gate/): human-in-the-loop pause/resume on flagged nodes, built on the existing checkpoint mechanism — non-blocking, async via webhook/Slack
+- [Approval gate](https://datallmhub.github.io/agentflow4j/approval-gate/): human-in-the-loop pause/resume on flagged nodes, built on the existing checkpoint mechanism, non-blocking, async via webhook/Slack
 - [Resilience & error handling](https://datallmhub.github.io/agentflow4j/resilience/): retry policies, circuit breakers, and the `BudgetPolicy` cost gate that caps per-run / per-node / per-call spend
 
 ## Runtime & observability
 
-- [Run log](https://datallmhub.github.io/agentflow4j/run-log/): structured, replayable execution timeline per run — node enter/exit, transitions, retries, governance events
+- [Run log](https://datallmhub.github.io/agentflow4j/run-log/): structured, replayable execution timeline per run (node enter/exit, transitions, retries, governance events)
 - [Observability](https://datallmhub.github.io/agentflow4j/observability/): Micrometer metrics integration for production monitoring
 - [Streaming](https://datallmhub.github.io/agentflow4j/streaming/): reactive `Flux<AgentEvent>` for token-by-token output, transitions, and tool calls
 
 ## Recipes
 
-- [Durable runs](https://datallmhub.github.io/agentflow4j/recipes/durable-runs/): crash mid-workflow, resume from the last checkpoint — concrete code with `graph.invoke(ctx, RunOptions.ofRunId(runId))` and `graph.resume(runId)`
+- [Durable runs](https://datallmhub.github.io/agentflow4j/recipes/durable-runs/): crash mid-workflow, resume from the last checkpoint, concrete code with `graph.invoke(ctx, RunOptions.ofRunId(runId))` and `graph.resume(runId)`
 - [Approval via Slack](https://datallmhub.github.io/agentflow4j/recipes/approval-via-slack/): a ~30-line Spring Boot wiring of `ApprovalGate` to a Slack incoming webhook, fully async, no blocked threads
 
 ## Tutorials

@@ -1,5 +1,5 @@
 ---
-description: "Restrict which tools an AI agent may call in Java/Spring with AF4J. Allow-lists, deny-lists and argument-aware rules — block shell.execute before the call leaves the agent's process."
+description: "Restrict which tools an AI agent may call in Java/Spring with AF4J. Allow-lists, deny-lists and argument-aware rules: block shell.execute before the call leaves the agent's process."
 ---
 
 # Tool Policy
@@ -59,9 +59,11 @@ ExecutorAgent agent = ExecutorAgent.builder()
         .build();
 ```
 
-`.and(other)` returns a new policy that requires both checks to pass. The first denial short-circuits — useful when one of the rules is expensive.
+`.and(other)` returns a new policy that requires both checks to pass. The first denial short-circuits, which is useful when one of the rules is expensive.
 
 ## Asking a human before a tool runs
+
+*Available from 1.2.0.*
 
 A policy can answer a third way: neither allow nor deny, but wait for an approval. It is optional: a policy that never returns `requireApproval` behaves as before.
 
@@ -90,7 +92,7 @@ Three things to know. The approval is for the tool, for the rest of the run: lat
 
 ## Tools the policy does not see
 
-The policy wraps the tools registered on the `ExecutorAgent`. Tools declared on the `ChatClient` itself, with `defaultToolCallbacks` for example, were never wrapped: they skip the policy and the tool-call record. When a policy is set, the agent logs their names once. To refuse them instead:
+The policy wraps the tools registered on the `ExecutorAgent`. Tools declared on the `ChatClient` itself, with `defaultToolCallbacks` for example, were never wrapped: they skip the policy and the tool-call record. From 1.2.0, the agent logs their names once when a policy is set. To refuse them instead:
 
 ```java
 ExecutorAgent.builder()
@@ -102,6 +104,8 @@ ExecutorAgent.builder()
 ```
 
 ## Keeping secrets out of the record
+
+*Available from 1.2.0.*
 
 Every call is recorded with its arguments and its result. A `ToolCallRedactor` rewrites that record before it leaves the agent, in the result, to listeners and in stream events:
 
@@ -121,7 +125,7 @@ The default policy on an `ExecutorAgent.Builder` is `ToolPolicy.ALLOW_ALL`. No w
 
 `ToolPolicy` is the first piece of a wider governance story. Companion pieces planned:
 
-- **`StatePolicy`** — control read / write access per `StateKey<T>`.
-- **`ApprovalGate`** — pause the workflow on flagged operations using the existing `InterruptRequest` + checkpoint flow.
+- **`StatePolicy`**: control read / write access per `StateKey<T>`.
+- **`ApprovalGate`**: pause the workflow on flagged operations using the existing `InterruptRequest` + checkpoint flow.
 
 Each policy ships independently, so adopters can pick exactly the level of governance they need.

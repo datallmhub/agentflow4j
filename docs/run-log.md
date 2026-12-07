@@ -1,10 +1,10 @@
 ---
-description: "Structured, replayable execution timeline per run for AF4J — node enter/exit timings, transitions, retries, and governance events (BUDGET_EXCEEDED, STATE_DENIED, APPROVAL_REQUIRED)."
+description: "Structured, replayable execution timeline per run for AF4J: node enter/exit timings, transitions, retries, and governance events (BUDGET_EXCEEDED, STATE_DENIED, APPROVAL_REQUIRED)."
 ---
 
-# Run log — structured execution timeline
+# Run log: structured execution timeline
 
-A run log is an ordered, timestamped record of everything that happened during a graph run: which nodes ran, how long they took, transitions, and — crucially — the governance events (`BudgetPolicy`, `StatePolicy`, `ApprovalGate`). It answers the question production teams actually have: **"what did my agent do, and why?"**
+A run log is an ordered, timestamped record of everything that happened during a graph run: which nodes ran, how long they took, transitions and, crucially, the governance events (`BudgetPolicy`, `StatePolicy`, `ApprovalGate`). It answers the question production teams actually have: **"what did my agent do, and why?"**
 
 It is the data foundation for replay, debugging, and any timeline/observability UI.
 
@@ -55,11 +55,11 @@ for (AgentRunEvent e : graph.runLog("ticket-4521")) {
 | `STATE_DENIED` | a `StatePolicy` blocked a write |
 | `GRAPH_COMPLETE` | the run finished (completed, failed, interrupted) |
 
-Each `AgentRunEvent` is a flat record (`runId`, `sequence`, `epochMillis`, `type`, `node`, `detail`, `durationNanos`) — trivially serializable to JSON, a log pipeline, or a UI.
+Each `AgentRunEvent` is a flat record (`runId`, `sequence`, `epochMillis`, `type`, `node`, `detail`, `durationNanos`), trivially serializable to JSON, a log pipeline, or a UI.
 
 ## Run ids
 
-The `runId` is a general run identifier. `graph.invoke(ctx, RunOptions.ofRunId(runId))` uses it for **both** the run log and checkpointing — and now requires **neither** store:
+The `runId` is a general run identifier. `graph.invoke(ctx, RunOptions.ofRunId(runId))` uses it for **both** the run log and checkpointing, and now requires **neither** store:
 
 - with a `RunLogStore` → events are queryable via `graph.runLog(runId)`
 - with a `CheckpointStore` → the run is checkpointed/resumable
@@ -82,7 +82,7 @@ class JsonlRunLogStore implements RunLogStore {
 }
 ```
 
-Implementations must be thread-safe — one graph instance can run concurrently on multiple threads, each with its own run id.
+Implementations must be thread-safe: one graph instance can run concurrently on multiple threads, each with its own run id.
 
 ## Relationship to observability
 

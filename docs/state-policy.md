@@ -1,5 +1,5 @@
 ---
-description: "Guard writes to specific StateKey<T> across an AF4J multi-agent workflow. Prevent an LLM from flipping sensitive flags like payment.confirmed on its own — denials surface through the graph's error policy."
+description: "Guard writes to specific StateKey<T> across an AF4J multi-agent workflow. Prevent an LLM from flipping sensitive flags like payment.confirmed on its own. Denials surface through the graph's error policy."
 ---
 
 # State Policy
@@ -12,7 +12,7 @@ A `StatePolicy` is an allow/deny gate evaluated **before** a node's state update
 - **Per-flow write scope**: an "ingest" sub-graph may write `draft.*`, but never `billing.*`.
 - **Argument-aware rules**: refuse to set `payment.amount` above a threshold without explicit approval.
 
-`StatePolicy` is **write-only** by design. Reads via `AgentContext.get(StateKey<T>)` are not intercepted — most production governance needs are about preventing unauthorised mutations, not blocking reads.
+`StatePolicy` is **write-only** by design. Reads via `AgentContext.get(StateKey<T>)` are not intercepted: most production governance needs are about preventing unauthorised mutations, not blocking reads.
 
 ## The SPI
 
@@ -72,7 +72,7 @@ StatePolicy combined  = allowed.and(guarded);
 
 ## Default behaviour
 
-The default policy on `AgentGraph.Builder` is `StatePolicy.ALLOW_ALL`. No interception happens — **zero overhead** when no policy is configured.
+The default policy on `AgentGraph.Builder` is `StatePolicy.ALLOW_ALL`. No interception happens, so there is **zero overhead** when no policy is configured.
 
 ## Reading the violation
 

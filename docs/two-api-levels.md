@@ -6,9 +6,9 @@ description: "AF4J's two API levels: dynamic Squad routing for quick multi-agent
 
 AF4J exposes two layers. Pick the one that matches how much control you need.
 
-## Level 1 — Squad API (recommended for most apps)
+## Level 1: Squad API (recommended for most apps)
 
-Dynamic routing, minimal setup. A `CoordinatorAgent` routes to a set of `ExecutorAgent`s — you focus on the agents, not the plumbing.
+Dynamic routing, minimal setup. A `CoordinatorAgent` routes to a set of `ExecutorAgent`s: you focus on the agents, not the plumbing.
 
 ```java
 CoordinatorAgent coordinator = CoordinatorAgent.builder()
@@ -28,7 +28,7 @@ Use this when:
 - You have several specialist agents and want an LLM (or simple rules) to pick the right one per request.
 - You do not need explicit loops or conditional fan-out.
 
-## Level 2 — Graph API
+## Level 2: Graph API
 
 Explicit flows, loops, conditions, full control over execution.
 
