@@ -10,7 +10,12 @@ License: Apache 2.0. Package: `io.github.datallmhub:agentflow4j-starter` on Mave
 
 ## Documentation
 
-- [Home / overview](https://datallmhub.github.io/agentflow4j/): site landing with the comparison table and the 30-second quickstart
+- [Home](https://datallmhub.github.io/agentflow4j/): the framework overview, governance guarantees and a five-minute demo
+- [Core concepts](https://datallmhub.github.io/agentflow4j/concepts/): agents, teams, rules and execution, with their Java API equivalents
+
+## Get started
+
+- [Getting started](https://datallmhub.github.io/agentflow4j/getting-started/): add the Spring dependency, write a first agent and compose a multi-agent graph
 - [Two API levels](https://datallmhub.github.io/agentflow4j/two-api-levels/): the Squad API (CoordinatorAgent + ExecutorAgent) vs the Graph API (AgentGraph with nodes and edges), when to use which
 - [LLM providers](https://datallmhub.github.io/agentflow4j/llm-providers/): how to swap between Mistral, OpenAI, Anthropic Claude, Google Gemini and a local Ollama via Spring AI starters
 - [Typed state](https://datallmhub.github.io/agentflow4j/state/): the `StateKey<T>` pattern that replaces `Map<String, Object>` for typed shared state across agents
@@ -18,32 +23,44 @@ License: Apache 2.0. Package: `io.github.datallmhub:agentflow4j-starter` on Mave
 ## Governance
 
 - [Tool policy](https://datallmhub.github.io/agentflow4j/tool-policy/): allow/deny lists and argument-aware rules for which tools an agent may call, denying for example `shell.execute` while permitting `web.search`
+- [MCP tools](https://datallmhub.github.io/agentflow4j/mcp/): govern tools exposed by Spring AI MCP clients with tool policies, audit events and lifecycle hooks
+- [OpenHands](https://datallmhub.github.io/agentflow4j/openhands/): run an OpenHands coding agent as a governed graph node with approval, budget and checkpoints
 - [State policy](https://datallmhub.github.io/agentflow4j/state-policy/): guard writes to specific `StateKey<T>` so sensitive keys like `payment.confirmed` cannot be flipped by an LLM
 - [Approval gate](https://datallmhub.github.io/agentflow4j/approval-gate/): human-in-the-loop pause/resume on flagged nodes, built on the existing checkpoint mechanism, non-blocking, async via webhook/Slack
+
+## Resilience & runtime
+
 - [Resilience & error handling](https://datallmhub.github.io/agentflow4j/resilience/): retry policies, circuit breakers, and the `BudgetPolicy` cost gate that caps per-run / per-node / per-call spend
-
-## Runtime & observability
-
 - [Run log](https://datallmhub.github.io/agentflow4j/run-log/): structured, replayable execution timeline per run (node enter/exit, transitions, retries, governance events)
 - [Observability](https://datallmhub.github.io/agentflow4j/observability/): Micrometer metrics integration for production monitoring
 - [Streaming](https://datallmhub.github.io/agentflow4j/streaming/): reactive `Flux<AgentEvent>` for token-by-token output, transitions, and tool calls
+- [Parallel branches](https://datallmhub.github.io/agentflow4j/parallel/): fan out graph branches, join frontiers and control concurrency and shared-state writes
 
 ## Recipes
 
-- [Durable runs](https://datallmhub.github.io/agentflow4j/recipes/durable-runs/): crash mid-workflow, resume from the last checkpoint, concrete code with `graph.invoke(ctx, RunOptions.ofRunId(runId))` and `graph.resume(runId)`
 - [Approval via Slack](https://datallmhub.github.io/agentflow4j/recipes/approval-via-slack/): a ~30-line Spring Boot wiring of `ApprovalGate` to a Slack incoming webhook, fully async, no blocked threads
+- [Durable runs](https://datallmhub.github.io/agentflow4j/recipes/durable-runs/): crash mid-workflow, resume from the last checkpoint, concrete code with `graph.invoke(ctx, RunOptions.ofRunId(runId))` and `graph.resume(runId)`
 
 ## Tutorials
 
-- [Stop your AI agent from burning $1000 overnight](https://datallmhub.github.io/agentflow4j/tutorials/stop-your-agent-burning-money/): end-to-end walkthrough of `BudgetPolicy`, `ToolPolicy`, `StatePolicy` and `ApprovalGate` on a refund-issuing support agent
+- [Run your first agent for free (Mistral)](https://datallmhub.github.io/agentflow4j/tutorials/free-mistral-quickstart/): create a Mistral account and run an LLM-backed Java agent with Spring Boot
+- [Stop your agent burning $1000 overnight](https://datallmhub.github.io/agentflow4j/tutorials/stop-your-agent-burning-money/): end-to-end walkthrough of `BudgetPolicy`, `ToolPolicy`, `StatePolicy` and `ApprovalGate` on a refund-issuing support agent
+- [Multi-agent workflow in Java with Spring AI](https://datallmhub.github.io/agentflow4j/tutorials/multi-agent-workflow-java-spring-ai/): build a document-review workflow with agents, routing, typed state and governance gates
+- [Human-in-the-loop approval in Java AI agents](https://datallmhub.github.io/agentflow4j/tutorials/human-in-the-loop-java-ai-agents/): pause a Java agent workflow, notify a human and resume from a checkpoint after approval
+- [LLM cost control for Java agents: BudgetPolicy](https://datallmhub.github.io/agentflow4j/tutorials/llm-cost-control-java-budget-policy/): set per-run, per-node and per-call spending limits with `BudgetPolicy`
+- [Checkpoint and resume agent workflows in Spring Boot](https://datallmhub.github.io/agentflow4j/tutorials/checkpoint-resume-agent-spring-boot/): persist graph state and resume workflows after restarts, failures or approval pauses
 
-## Testing & samples
+## Reference
 
 - [Testing](https://datallmhub.github.io/agentflow4j/testing/): `MockAgent` and `TestGraph` for LLM-free unit testing of graph workflows
+- [Validation](https://datallmhub.github.io/agentflow4j/validation/): the tests behind governance guarantees, their evidence levels and their limitations
+- [Migrating to 0.8](https://datallmhub.github.io/agentflow4j/migration-0.8/): migrate from 0.7 to 0.8, including API removals and the flagged behaviour changes
+- [Migrating to 0.9](https://datallmhub.github.io/agentflow4j/migration-0.9/): migrate from 0.8 to 0.9 with parallel branches, state merging and concurrency controls
 - [Samples](https://datallmhub.github.io/agentflow4j/samples/): runnable examples shipped with the repo including `SupportTriageDemo`, `HnRadarDemo`, and a Spring Boot `PlaygroundDemo`
+- [Cookbook ↗](https://github.com/datallmhub/agentflow4j-cookbook): standalone recipes for governed agent workflows and integrations
 
 ## Source & install
 
 - Repository: [github.com/datallmhub/agentflow4j](https://github.com/datallmhub/agentflow4j)
 - Maven Central: `io.github.datallmhub:agentflow4j-starter:1.1.0`
-- Modules: `agentflow4j-core`, `agentflow4j-graph`, `agentflow4j-squad`, `agentflow4j-checkpoint`, `agentflow4j-resilience4j`, `agentflow4j-starter`, `agentflow4j-playground`, `agentflow4j-cli-agents`, `agentflow4j-test`, `agentflow4j-samples`
+- Modules: `agentflow4j-core`, `agentflow4j-graph`, `agentflow4j-squad`, `agentflow4j-checkpoint`, `agentflow4j-openhands`, `agentflow4j-resilience4j`, `agentflow4j-cli-agents`, `agentflow4j-test`, `agentflow4j-starter`, `agentflow4j-playground`, `agentflow4j-samples`, `agentflow4j-benchmarks`
