@@ -9,6 +9,10 @@ edit_uri: edit/main/docs/
 
 docs_dir: docs
 
+validation:
+  links:
+    anchors: warn
+
 extra_css:
   - stylesheets/extra.css
 
