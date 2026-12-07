@@ -6,6 +6,11 @@
       "description": "Configuration for the agentflow4j multi-agent orchestration framework."
     },
     {
+      "name": "agentflow4j.budget",
+      "type": "io.github.datallmhub.agentflow4j.autoconfigure.AgentFlow4jBudgetProperties",
+      "description": "Budget limits and currency settings for auto-configuring a BudgetPolicy bean."
+    },
+    {
       "name": "agentflow4j.observability",
       "type": "io.github.datallmhub.agentflow4j.autoconfigure.AgentFlow4jProperties$Observability",
       "description": "Observability settings: metrics and event emission."
@@ -17,6 +22,27 @@
     }
   ],
   "properties": [
+    {
+      "name": "agentflow4j.budget.per-run",
+      "type": "java.lang.Double",
+      "description": "Total cost ceiling for one graph run. Setting any budget limit auto-configures a BudgetPolicy bean."
+    },
+    {
+      "name": "agentflow4j.budget.per-node",
+      "type": "java.lang.Double",
+      "description": "Cost ceiling for a single node across all attempts in one run."
+    },
+    {
+      "name": "agentflow4j.budget.per-call",
+      "type": "java.lang.Double",
+      "description": "Cost ceiling for a single attempt."
+    },
+    {
+      "name": "agentflow4j.budget.currency",
+      "type": "java.lang.String",
+      "description": "Currency code associated with the configured budget amounts.",
+      "defaultValue": "USD"
+    },
     {
       "name": "agentflow4j.enabled",
       "type": "java.lang.Boolean",
