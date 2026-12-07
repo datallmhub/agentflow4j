@@ -1,6 +1,10 @@
+---
+description: "Use AF4J from Kotlin: the same artifacts as a Java application, the README workflow in Kotlin, the policy factories named when, JSpecify nullability and streaming events."
+---
+
 # Using AF4J from Kotlin
 
-AF4J uses the same Java APIs and artifacts from Kotlin. Use Java 17 or later and the Spring Boot / Spring AI versions listed in [Getting started](getting-started.md).
+From Kotlin you call the same Java API and add the same artifacts as a Java application. Use Java 17 or later and the Spring Boot / Spring AI versions listed in [Getting started](getting-started.md).
 
 ## Dependencies
 
@@ -19,7 +23,16 @@ Add the same starter as a Java application. The workflow below also uses JDBC ch
 </dependency>
 ```
 
-For Gradle, use the same coordinates in `implementation(...)`. Configure Kotlin/JVM in your application; the examples below target JVM 17.
+With Gradle (Kotlin DSL):
+
+```kotlin
+dependencies {
+    implementation("io.github.datallmhub:agentflow4j-starter:1.1.0")
+    implementation("io.github.datallmhub:agentflow4j-checkpoint:1.1.0")
+}
+```
+
+The examples below target JVM 17.
 
 ## The README workflow in Kotlin
 
@@ -116,7 +129,7 @@ A false predicate denies the tool call or state write. For `ApprovalGate`, a tru
 
 ## Nullability
 
-The `core` and `graph` packages are annotated with JSpecify's `@NullMarked`. Kotlin sees their Java reference types as non-null by default when using a compiler with JSpecify support; explicitly nullable API types remain nullable. These examples are checked with Kotlin 2.2.21, which enables [strict JSpecify interpretation by default](https://kotlinlang.org/docs/whatsnew21.html#change-of-jspecify-nullability-mismatch-diagnostics-severity-to-strict). See [Typed state](state.md) for the state API.
+The `core`, `graph`, `squad` and `checkpoint` packages are annotated with JSpecify's `@NullMarked`. Kotlin sees their Java reference types as non-null by default when using a compiler with JSpecify support; explicitly nullable API types remain nullable. These examples are checked with Kotlin 2.2.21, which enables [strict JSpecify interpretation by default](https://kotlinlang.org/docs/whatsnew21.html#change-of-jspecify-nullability-mismatch-diagnostics-severity-to-strict). See [Typed state](state.md) for the state API.
 
 ## Streaming events
 
@@ -134,9 +147,9 @@ fun observe(graph: AgentGraph, context: AgentContext): Disposable =
         when (event) {
             is AgentEvent.Token -> print(event.chunk())
             is AgentEvent.ToolCallStart -> println("Calling ${event.toolName()}")
-            is AgentEvent.ToolCallEnd -> println("Tool call finished")
+            is AgentEvent.ToolCallEnd -> println("${event.record().name()} finished")
             is AgentEvent.NodeTransition -> println("${event.from()} -> ${event.to()}")
-            is AgentEvent.Completed -> println("Run completed")
+            is AgentEvent.Completed -> println("Run completed: ${event.result().text() ?: "no text"}")
         }
     }
 ```

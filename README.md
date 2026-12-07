@@ -107,10 +107,10 @@ The documentation follows `main`, which is ahead of the last release. Three thin
 
 ## Documentation
 
-- [Using AF4J from Kotlin](docs/kotlin.md): Java interop, policy factories and streaming events
 - [Two API levels](docs/two-api-levels.md): Squad or Graph, when to use which, with code
 - [LLM providers](docs/llm-providers.md): switching between Mistral, OpenAI, Claude, Gemini and Ollama in two lines of config
 - [Typed state](docs/state.md): `StateKey<T>` instead of `Map<String, Object>`
+- [Using AF4J from Kotlin](docs/kotlin.md): Java interop, policy factories and streaming events
 - [Tool policy](docs/tool-policy.md): allow or deny a tool call, per agent, with rules that can read its arguments, and from 1.2.0 hold a call until someone approves it
 - [State policy](docs/state-policy.md): allow or deny writes to a `StateKey<T>`, with rules that can read the value being written
 - [Parallel branches](docs/parallel.md): fan-out, join, state merge, and an approval that pauses a single branch
