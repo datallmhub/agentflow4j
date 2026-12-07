@@ -98,7 +98,94 @@ if (result.hasError()) {
 
 ## 3. Circuit Breaker Support
 
-When using `agentflow4j-starter`, we integrate with Spring AI's native retry and circuit breaker advisors. This ensures that if an LLM provider is down, your application remains stable and doesn't waste tokens on guaranteed failures.
+`agentflow4j-resilience4j` adapts Resilience4j circuit breakers to graph nodes.
+Add the adapter dependency (the examples below use the published 1.1.0 release):
+
+```xml
+<dependency>
+    <groupId>io.github.datallmhub</groupId>
+    <artifactId>agentflow4j-resilience4j</artifactId>
+    <version>1.1.0</version>
+</dependency>
+```
+
+### One breaker per node
+
+Pass a `CircuitBreakerRegistry` to give each node name its own breaker. Nodes
+with different names can then trip independently:
+
+```java
+import io.github.datallmhub.agentflow4j.core.Agent;
+import io.github.datallmhub.agentflow4j.core.AgentResult;
+import io.github.datallmhub.agentflow4j.graph.AgentGraph;
+import io.github.datallmhub.agentflow4j.graph.Node;
+import io.github.datallmhub.agentflow4j.graph.RetryPolicy;
+import io.github.datallmhub.agentflow4j.resilience4j.Resilience4jCircuitBreakerPolicy;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+
+CircuitBreakerRegistry registry = CircuitBreakerRegistry.ofDefaults();
+Resilience4jCircuitBreakerPolicy breakers =
+        new Resilience4jCircuitBreakerPolicy(registry);
+Agent lookup = context -> AgentResult.ofText("Replace with an upstream call");
+Node lookupNode = Node.of("lookup", lookup, RetryPolicy.none(), breakers);
+AgentGraph graph = AgentGraph.builder()
+        .addNode(lookupNode)
+        .build();
+```
+
+Replace the placeholder agent with your upstream call and configure the
+registry's failure threshold, window and open-state wait for that service.
+Reusing the registry also reuses a breaker for the same node name across graphs.
+
+### One shared breaker
+
+Pass a single `CircuitBreaker` instead when several nodes call the same upstream
+and should share its failure count and open state:
+
+```java
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+
+CircuitBreaker shared = CircuitBreaker.ofDefaults("provider");
+Resilience4jCircuitBreakerPolicy sharedPolicy =
+        new Resilience4jCircuitBreakerPolicy(shared);
+Node first = Node.of("first", lookup, RetryPolicy.none(), sharedPolicy);
+Node second = Node.of("second", lookup, RetryPolicy.none(), sharedPolicy);
+AgentGraph sharedGraph = AgentGraph.builder()
+        .addNode(first)
+        .addNode(second)
+        .addEdge("first", "second")
+        .build();
+```
+
+This block continues the imports and `lookup` agent from the previous example.
+
+### Failures, open breakers and retries
+
+For blocking graph execution (`invoke`), the breaker wraps **each individual
+attempt** of `node.execute(context)`; the graph's retry loop wraps the breaker.
+Every retried attempt therefore asks the breaker for permission again, and a
+breaker can open before the retry policy has exhausted its attempts.
+
+Only exceptions thrown from the agent can count as breaker failures, subject to
+the Resilience4j configuration. Returning an `AgentResult` containing an
+`AgentError` does **not** trip the breaker: to Resilience4j the supplier returned
+normally. The graph can still classify and retry that error result according to
+its retry policy.
+
+An open breaker rejects the call with Resilience4j's
+`CallNotPermittedException`, without executing the agent. The graph catches it
+and returns a failed `AgentResult` whose `error().cause()` is that exception;
+the default `ErrorPolicy.FAIL_FAST` stops the graph. A direct call to the
+adapter's `execute` method throws the exception to its caller.
+
+Retry classification still applies to a rejected call. The default classifier
+treats `CallNotPermittedException` as permanent, so it does not retry it;
+`RetryPolicy.once()` classifies all failures as transient and can retry even an
+open-breaker rejection. Choose a classifier and delay appropriate to the
+upstream rather than assuming every retry reaches the agent.
+
+The examples describe the blocking path: the current `invokeStream` path does not
+apply the node's `CircuitBreakerPolicy`.
 
 ## 4. Loop Prevention
 
