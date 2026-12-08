@@ -16,6 +16,10 @@ It runs inside your Spring Boot application. There is no separate server to depl
 <img width="1536" height="768" alt="AF4J: Build · Govern · Run" src="docs/images/hero.jpg" />
 </p>
 
+<p align="center">
+<b>⭐ If AF4J looks useful, <a href="https://github.com/datallmhub/agentflow4j#top">star the repo</a>: it helps other Java teams find it.</b>
+</p>
+
 ## A quick example
 
 ```java
@@ -55,8 +59,6 @@ graph.resume("refund-4521", ResumeOptions.ofApproval("refund"));
 ```
 
 AF4J does not decide who is allowed to approve. That check stays in your application, as explained in [Approval gate](docs/approval-gate.md#who-approves).
-
-If AF4J is useful to you, [a star on GitHub](https://github.com/datallmhub/agentflow4j#top) helps other Java teams find it.
 
 ## Try the demo
 
