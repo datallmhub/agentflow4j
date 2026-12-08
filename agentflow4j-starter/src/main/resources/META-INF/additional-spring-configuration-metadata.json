@@ -8,7 +8,7 @@
     {
       "name": "agentflow4j.observability",
       "type": "io.github.datallmhub.agentflow4j.autoconfigure.AgentFlow4jProperties$Observability",
-      "description": "Observability settings: metrics and event emission."
+      "description": "Settings for observability integration."
     },
     {
       "name": "agentflow4j.squad",
@@ -26,8 +26,12 @@
     {
       "name": "agentflow4j.default-error-policy",
       "type": "io.github.datallmhub.agentflow4j.graph.ErrorPolicy",
-      "description": "Default ErrorPolicy applied when a graph does not specify one.",
-      "defaultValue": "FAIL_FAST"
+      "description": "Legacy graph error policy, accepted for compatibility.",
+      "defaultValue": "FAIL_FAST",
+      "deprecation": {
+        "level": "warning",
+        "reason": "This property has no effect. Set the error policy on the graph builder."
+      }
     },
     {
       "name": "agentflow4j.observability.metrics",
@@ -38,8 +42,12 @@
     {
       "name": "agentflow4j.observability.events",
       "type": "java.lang.Boolean",
-      "description": "Emit AgentEvent streams from invokeStream().",
-      "defaultValue": true
+      "description": "Legacy event emission setting, accepted for compatibility.",
+      "defaultValue": true,
+      "deprecation": {
+        "level": "warning",
+        "reason": "This property has no effect. Invoking invokeStream() still emits AgentEvents."
+      }
     },
     {
       "name": "agentflow4j.squad.default-routing-strategy",
