@@ -1,13 +1,18 @@
 package io.github.datallmhub.agentflow4j.graph;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.function.Supplier;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.datallmhub.agentflow4j.core.Agent;
 import io.github.datallmhub.agentflow4j.core.AgentContext;
+import io.github.datallmhub.agentflow4j.core.AgentEvent;
 import io.github.datallmhub.agentflow4j.core.AgentResult;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Flux;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -97,5 +102,88 @@ class AgentGraphCircuitBreakerTests {
 
         assertThat(r.text()).isEqualTo("recovered");
         assertThat(breaker.shortCircuits).isEqualTo(1);
+    }
+
+    @Test
+    void openBreakerDoesNotCallAgentOnStream() {
+        TestBreaker breaker = new TestBreaker(0);
+        AtomicInteger calls = new AtomicInteger();
+        Agent blocked = ctx -> {
+            calls.incrementAndGet();
+            return AgentResult.ofText("never");
+        };
+
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("n", blocked, null, breaker)
+                .build();
+
+        AgentResult r = finalResult(graph.invokeStream(AgentContext.of("go")));
+
+        assertThat(r.hasError()).isTrue();
+        assertThat(r.error().cause())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("breaker open");
+        assertThat(calls.get()).isZero();
+        assertThat(breaker.shortCircuits).isEqualTo(1);
+    }
+
+    @Test
+    void streamRetriesAskTheBreakerOncePerAttempt() {
+        TestBreaker breaker = new TestBreaker(2);
+        AtomicInteger calls = new AtomicInteger();
+        Agent failing = ctx -> {
+            calls.incrementAndGet();
+            throw new RuntimeException("transient");
+        };
+
+        RetryPolicy retry = new RetryPolicy(5, Duration.ZERO, Duration.ZERO, 1.0, 0.0,
+                FailureClassifier.defaults().orElse(FailureClassifier.alwaysTransient()));
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("flaky", failing, retry, breaker)
+                .build();
+
+        AgentResult r = finalResult(graph.invokeStream(AgentContext.of("go")));
+
+        assertThat(r.hasError()).isTrue();
+        assertThat(calls.get()).isEqualTo(2);
+        assertThat(breaker.executions).isEqualTo(2);
+        assertThat(breaker.shortCircuits).isEqualTo(3);
+    }
+
+    @Test
+    void streamedEventsStillReachSubscriber() {
+        TestBreaker breaker = new TestBreaker(Integer.MAX_VALUE);
+        Agent emitting = new Agent() {
+            @Override
+            public AgentResult execute(AgentContext ctx) {
+                return AgentResult.ofText("done");
+            }
+
+            @Override
+            public Flux<AgentEvent> executeStream(AgentContext ctx) {
+                return Flux.just(
+                        AgentEvent.token("hel"),
+                        AgentEvent.token("lo"),
+                        AgentEvent.completed(AgentResult.ofText("done")));
+            }
+        };
+
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("n", emitting, null, breaker)
+                .build();
+
+        List<AgentEvent> seen = new CopyOnWriteArrayList<>();
+        AgentResult r = finalResult(graph.invokeStream(AgentContext.of("go")).doOnNext(seen::add));
+
+        assertThat(r.completed()).isTrue();
+        assertThat(r.text()).isEqualTo("done");
+        assertThat(seen).anyMatch(e -> e instanceof AgentEvent.Token);
+        assertThat(breaker.executions).isEqualTo(1);
+    }
+
+    private static AgentResult finalResult(Flux<AgentEvent> stream) {
+        AgentEvent last = stream.blockLast();
+        assertThat(last).isInstanceOf(AgentEvent.Completed.class);
+        return ((AgentEvent.Completed) last).result();
     }
 }
