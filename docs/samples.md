@@ -25,6 +25,7 @@ mvn -pl agentflow4j-samples exec:java \
 | `AdvancedGraphDemo` | Loops, conditions, state, listeners | no |
 | `ResearchSquad` | Coordinator + 3 specialists, demonstrating §8 of the spec | no |
 | `MistralIntegrationDemo` | End-to-end with a real Mistral LLM | yes (`MISTRAL_API_KEY`) |
+| `ClaudeResearchDemo` | End-to-end with Anthropic Claude: executor, coordinator, graph pipeline, conditional routing | yes (`ANTHROPIC_API_KEY`) |
 | `playground.PlaygroundDemo` | Spring Boot web app exposing `@Bean Agent`s through the playground UI | no (offline agents) / yes (real LLM) |
 
 ## Playground
