@@ -1,0 +1,6 @@
+agentflow4j:
+  budget:
+    per-run: 2.00
+    per-node: 0.50
+    per-call: 0.05
+    currency: USD
