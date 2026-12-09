@@ -184,9 +184,6 @@ treats `CallNotPermittedException` as permanent, so it does not retry it;
 open-breaker rejection. Choose a classifier and delay appropriate to the
 upstream rather than assuming every retry reaches the agent.
 
-The examples describe the blocking path: the current `invokeStream` path does not
-apply the node's `CircuitBreakerPolicy`.
-
 ## 4. Loop Prevention
 
 Graphs can accidentally create infinite loops. We provide a **max-steps** guardrail to ensure that a workflow eventually terminates.
