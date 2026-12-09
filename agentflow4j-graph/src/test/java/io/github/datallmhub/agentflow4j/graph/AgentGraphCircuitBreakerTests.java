@@ -2,9 +2,10 @@ package io.github.datallmhub.agentflow4j.graph;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.function.Supplier;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import io.github.datallmhub.agentflow4j.core.Agent;
 import io.github.datallmhub.agentflow4j.core.AgentContext;
@@ -12,7 +13,7 @@ import io.github.datallmhub.agentflow4j.core.AgentEvent;
 import io.github.datallmhub.agentflow4j.core.AgentResult;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
-
+import reactor.core.publisher.Sinks;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -151,8 +152,9 @@ class AgentGraphCircuitBreakerTests {
     }
 
     @Test
-    void streamedEventsStillReachSubscriber() {
+    void streamedEventsReachSubscriberBeforeNodeCompletes() {
         TestBreaker breaker = new TestBreaker(Integer.MAX_VALUE);
+        Sinks.Empty<Void> firstTokenSeen = Sinks.empty();
         Agent emitting = new Agent() {
             @Override
             public AgentResult execute(AgentContext ctx) {
@@ -161,10 +163,14 @@ class AgentGraphCircuitBreakerTests {
 
             @Override
             public Flux<AgentEvent> executeStream(AgentContext ctx) {
-                return Flux.just(
-                        AgentEvent.token("hel"),
-                        AgentEvent.token("lo"),
-                        AgentEvent.completed(AgentResult.ofText("done")));
+                // The producer cannot finish until the subscriber has seen the first token.
+                return Flux.<AgentEvent>just(AgentEvent.token("hel"))
+                        .concatWith(firstTokenSeen.asMono()
+                                .timeout(Duration.ofSeconds(5))
+                                .thenReturn(AgentEvent.token("lo"))
+                                .onErrorReturn(TimeoutException.class,
+                                        AgentEvent.token("timed out waiting for the first token")))
+                        .concatWithValues(AgentEvent.completed(AgentResult.ofText("done")));
             }
         };
 
@@ -172,12 +178,19 @@ class AgentGraphCircuitBreakerTests {
                 .addNode("n", emitting, null, breaker)
                 .build();
 
-        List<AgentEvent> seen = new CopyOnWriteArrayList<>();
-        AgentResult r = finalResult(graph.invokeStream(AgentContext.of("go")).doOnNext(seen::add));
+        List<String> tokens = new CopyOnWriteArrayList<>();
+        AgentResult r = finalResult(graph.invokeStream(AgentContext.of("go")).doOnNext(event -> {
+            if (event instanceof AgentEvent.Token token) {
+                tokens.add(token.chunk());
+                if (token.chunk().equals("hel")) {
+                    firstTokenSeen.tryEmitEmpty();
+                }
+            }
+        }).timeout(Duration.ofSeconds(15)));
 
         assertThat(r.completed()).isTrue();
         assertThat(r.text()).isEqualTo("done");
-        assertThat(seen).anyMatch(e -> e instanceof AgentEvent.Token);
+        assertThat(tokens).containsExactly("hel", "lo");
         assertThat(breaker.executions).isEqualTo(1);
     }
 
