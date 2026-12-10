@@ -71,9 +71,8 @@ spring:
     mistralai:
       api-key: ${MISTRAL_API_KEY}      # resolved from your shell at startup
       chat:
-        options:
-          model: mistral-small-latest  # the free-tier model
-          temperature: 0.3
+        model: mistral-small-latest  # the free-tier model
+        temperature: 0.3
 ```
 
 Spring AI now auto-configures a `ChatClient` backed by Mistral. AF4J uses that `ChatClient` as the brain of any agent.

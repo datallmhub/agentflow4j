@@ -31,7 +31,8 @@ Once exported, run the playground in the same shell:
 
 ```bash
 export MISTRAL_API_KEY="your-key"
-mvn -pl agentflow4j-samples -am exec:java \
+mvn install -DskipTests -q
+mvn -pl agentflow4j-samples exec:java \
   -Dexec.mainClass=io.github.datallmhub.agentflow4j.samples.playground.PlaygroundDemo
 ```
 
@@ -39,7 +40,7 @@ The `llm` agent will appear in the playground dropdown, backed by the real model
 
 ## The swap recipe
 
-For each provider, drop in the matching dependency and set the matching property. Pick one: putting multiple model starters on the same classpath is supported, but Spring AI will then need an explicit selector. For a sample, one provider at a time is the cleanest setup.
+For each provider, drop in the matching dependency and set the matching property. The property names below are the ones of Spring AI 2.1; on Spring AI 1.x, which only knows the older names, keep the model options under `chat.options.*` (for example `spring.ai.openai.chat.options.model`). Pick one: putting multiple model starters on the same classpath is supported, but Spring AI will then need an explicit selector. For a sample, one provider at a time is the cleanest setup.
 
 ### Mistral (default in the playground)
 
@@ -56,9 +57,8 @@ spring:
     mistralai:
       api-key: ${MISTRAL_API_KEY}
       chat:
-        options:
-          model: mistral-small-latest
-          temperature: 0.3
+        model: mistral-small-latest
+        temperature: 0.3
 ```
 
 ### OpenAI (GPT family)
@@ -76,9 +76,8 @@ spring:
     openai:
       api-key: ${OPENAI_API_KEY}
       chat:
-        options:
-          model: gpt-4o-mini
-          temperature: 0.3
+        model: gpt-4o-mini
+        temperature: 0.3
 ```
 
 ### Anthropic (Claude)
@@ -96,9 +95,7 @@ spring:
     anthropic:
       api-key: ${ANTHROPIC_API_KEY}
       chat:
-        options:
-          model: claude-3-5-sonnet-latest
-          temperature: 0.3
+        model: claude-3-5-sonnet-latest
 ```
 
 ### Google (Gemini)
@@ -137,8 +134,7 @@ spring:
     ollama:
       base-url: http://localhost:11434
       chat:
-        options:
-          model: llama3.1
+        model: llama3.1
 ```
 
 Run `ollama serve` locally and `ollama pull llama3.1` first. No key, no rate limit, fully on your machine, ideal for governance-sensitive workflows.
