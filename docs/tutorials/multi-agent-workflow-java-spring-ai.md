@@ -55,8 +55,7 @@ spring:
     mistralai:
       api-key: ${MISTRAL_API_KEY}
       chat:
-        options:
-          model: mistral-small-latest
+        model: mistral-small-latest
 ```
 
 ---
