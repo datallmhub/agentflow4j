@@ -20,6 +20,38 @@ ExecutorAgent support(ChatClient.Builder chat, ToolCallbackProvider mcpTools) {
 
 The provider is queried on every run, so tools an MCP server adds or removes while the application is running are picked up without a restart. With Spring AI 1.0 the provider relists the server's tools each time. From Spring AI 1.1 it caches the list until it is notified of a change, so the new list shows up once that notification has arrived.
 
+## Example: Floo
+
+[Floo](https://getfloo.com/docs/guides/mcp) builds and runs production web apps for agents (hosting, Postgres, auth, scheduled jobs and storage) and exposes that platform as a remote MCP server over Streamable HTTP. Connect Spring AI's MCP client to it, send your Floo API key as a bearer token, and hand the provider to an `ExecutorAgent` as above:
+
+```yaml
+spring:
+  ai:
+    mcp:
+      client:
+        type: SYNC
+        streamable-http:
+          connections:
+            floo:
+              url: https://api.getfloo.com
+              endpoint: /mcp
+```
+
+The connection properties carry no headers, so add the key with a request customizer bean that reads it from the environment:
+
+```java
+@Bean
+McpSyncHttpClientRequestCustomizer flooAuth(@Value("${FLOO_KEY}") String apiKey) {
+    return (builder, method, endpoint, body, context) -> {
+        if (endpoint.toString().startsWith("https://api.getfloo.com")) {
+            builder.header("Authorization", "Bearer " + apiKey);
+        }
+    };
+}
+```
+
+The `FlooMcpDemo` sample in `agentflow4j-samples` wires this up end to end; see [Samples](samples.md). Floo offers a 7-day free trial.
+
 ## Tool names
 
 The name of an MCP tool is the one Spring AI exposes, and `ToolPolicy` rules, `ToolCallRecord.name()` and `onToolCall` all use that name.
