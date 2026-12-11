@@ -23,7 +23,9 @@ mvn -pl agentflow4j-samples exec:java \
 | `MultiAgentCoordination` | Multi-agent routing with `CoordinatorAgent` | no |
 | `MinimalPipeline` | Simple 2-step workflow using `AgentGraph` | no |
 | `AdvancedGraphDemo` | Loops, conditions, state, listeners | no |
-| `ResearchSquad` | Coordinator + 3 specialists, demonstrating §8 of the spec | no |
+| `BudgetAwareRoutingDemo` | A `CoordinatorAgent` uses `BudgetPolicy` to switch from a simulated premium agent to a cheaper fallback when the remaining run budget drops below a threshold. Runs offline. | no |
+| `HnRadarDemo` | Four-node graph (`parse` → `search` → `classify` → `synthesize`) that produces a short Markdown digest of Hacker News stories. Requires network access to the public Hacker News Algolia API. | no |
+| `ResearchSquad` | Graph factory (`build(...)`, no `main` method) for a four-stage workflow (`coordinate` → `research` → `analyze` → `write`). `ResearchSquadTests` exercises it with mock agents. | no (with mock agents) |
 | `MistralIntegrationDemo` | End-to-end with a real Mistral LLM | yes (`MISTRAL_API_KEY`) |
 | `playground.PlaygroundDemo` | Spring Boot web app exposing `@Bean Agent`s through the playground UI | no (offline agents) / yes (real LLM) |
 
