@@ -8,7 +8,7 @@
     {
       "name": "agentflow4j.budget",
       "type": "io.github.datallmhub.agentflow4j.autoconfigure.AgentFlow4jBudgetProperties",
-      "description": "Budget limits and currency settings for auto-configuring a BudgetPolicy bean."
+      "description": "Budget limits for auto-configuring a prototype-scoped BudgetPolicy bean."
     },
     {
       "name": "agentflow4j.observability",
@@ -36,12 +36,6 @@
       "name": "agentflow4j.budget.per-call",
       "type": "java.lang.Double",
       "description": "Cost ceiling for a single attempt."
-    },
-    {
-      "name": "agentflow4j.budget.currency",
-      "type": "java.lang.String",
-      "description": "Currency code associated with the configured budget amounts.",
-      "defaultValue": "USD"
     },
     {
       "name": "agentflow4j.enabled",

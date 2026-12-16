@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AgentFlow4jBudgetIntegrationTest {
 
     @Nested
-    @SpringBootTest(classes = BaseConfig.class)
+    @SpringBootTest(classes = MeteredConfig.class)
     @ActiveProfiles("budget")
     class WhenBudgetPropertiesConfiguredFromYaml {
 
@@ -34,16 +34,18 @@ class AgentFlow4jBudgetIntegrationTest {
         AgentFlow4jBudgetProperties properties;
 
         @Autowired
-        BudgetPolicy budgetPolicy;
+        ObjectProvider<BudgetPolicy> budgetPolicyProvider;
 
         @Test
-        void bindsPropertiesAndCreatesBudgetPolicyBean() {
+        void bindsPropertiesAndCreatesPrototypeBudgetPolicyBeans() {
             assertThat(properties.perRun()).isEqualTo(2.00);
             assertThat(properties.perNode()).isEqualTo(0.50);
             assertThat(properties.perCall()).isEqualTo(0.05);
-            assertThat(properties.currency()).isEqualTo("USD");
 
-            assertThat(budgetPolicy).isInstanceOfSatisfying(HierarchicalBudgetPolicy.class, policy -> {
+            BudgetPolicy first = budgetPolicyProvider.getObject();
+            BudgetPolicy second = budgetPolicyProvider.getObject();
+            assertThat(first).isNotSameAs(second);
+            assertThat(first).isInstanceOfSatisfying(HierarchicalBudgetPolicy.class, policy -> {
                 assertThat(policy.limits().perRun()).isEqualTo(2.00);
                 assertThat(policy.limits().perNode()).isEqualTo(0.50);
                 assertThat(policy.limits().perCall()).isEqualTo(0.05);
@@ -51,16 +53,50 @@ class AgentFlow4jBudgetIntegrationTest {
         }
 
         @Test
-        void wiredBudgetPolicyEnforcesConfiguredLimitsOnAgentGraph() {
-            BudgetPolicy boundedPolicy = BudgetPolicy.hierarchical(
-                    properties.toBudgetLimits(),
-                    (node, ctx) -> 0.10,
-                    CostMeter.perCall());
+        void injectedBudgetPolicyEnforcesConfiguredLimitsAcrossIndependentGraphRuns() {
+            // application-budget.yml sets per-call=0.05, per-node=0.50, per-run=2.00.
+            // MeteredConfig charges 0.04 per call: 2 nodes = 0.08 total per run (within limits).
+            AgentGraph firstRun = AgentGraph.builder()
+                    .name("budget-yaml-run-1")
+                    .addNode("a", c -> AgentResult.ofText("a"))
+                    .addNode("b", c -> AgentResult.ofText("b"))
+                    .addEdge("a", "b")
+                    .budgetPolicy(budgetPolicyProvider.getObject())
+                    .build();
 
+            AgentResult firstResult = firstRun.invoke(AgentContext.of("run-1"));
+            assertThat(firstResult.isInterrupted()).isFalse();
+            assertThat(firstResult.text()).isEqualTo("b");
+
+            // A second run gets a fresh prototype instance so prior spend does not carry over.
+            AgentGraph secondRun = AgentGraph.builder()
+                    .name("budget-yaml-run-2")
+                    .addNode("a", c -> AgentResult.ofText("a"))
+                    .addNode("b", c -> AgentResult.ofText("b"))
+                    .addEdge("a", "b")
+                    .budgetPolicy(budgetPolicyProvider.getObject())
+                    .build();
+
+            AgentResult secondResult = secondRun.invoke(AgentContext.of("run-2"));
+            assertThat(secondResult.isInterrupted()).isFalse();
+            assertThat(secondResult.text()).isEqualTo("b");
+        }
+    }
+
+    @Nested
+    @SpringBootTest(classes = EstimatorAndMeterConfig.class)
+    @ActiveProfiles("budget")
+    class WhenBudgetExceededUsingInjectedBean {
+
+        @Autowired
+        ObjectProvider<BudgetPolicy> budgetPolicyProvider;
+
+        @Test
+        void injectedBudgetPolicyInterruptsGraphWhenYamlLimitExceeded() {
             AgentGraph graph = AgentGraph.builder()
-                    .name("budget-yaml-test")
+                    .name("budget-yaml-exceeded")
                     .addNode("step", c -> AgentResult.ofText("ok"))
-                    .budgetPolicy(boundedPolicy)
+                    .budgetPolicy(budgetPolicyProvider.getObject())
                     .build();
 
             AgentResult result = graph.invoke(AgentContext.of("test"));
@@ -97,20 +133,6 @@ class AgentFlow4jBudgetIntegrationTest {
         }
     }
 
-    @Nested
-    @SpringBootTest(classes = CustomCostCollaboratorsConfig.class)
-    @ActiveProfiles("budget")
-    class WhenUserDefinesCostCollaborators {
-
-        @Autowired
-        BudgetPolicy budgetPolicy;
-
-        @Test
-        void autoConfiguredPolicyUsesUserEstimatorAndMeter() {
-            assertThat(budgetPolicy.check("node", AgentContext.of("go")).denied()).isTrue();
-        }
-    }
-
     @Configuration
     @ImportAutoConfiguration(AgentFlow4jAutoConfiguration.class)
     static class BaseConfig {
@@ -118,17 +140,17 @@ class AgentFlow4jBudgetIntegrationTest {
 
     @Configuration
     @ImportAutoConfiguration(AgentFlow4jAutoConfiguration.class)
-    static class UserOverrideConfig {
+    static class MeteredConfig {
 
         @Bean
-        BudgetPolicy budgetPolicy() {
-            return BudgetPolicy.NOOP;
+        CostMeter costMeter() {
+            return (node, result) -> 0.04;
         }
     }
 
     @Configuration
     @ImportAutoConfiguration(AgentFlow4jAutoConfiguration.class)
-    static class CustomCostCollaboratorsConfig {
+    static class EstimatorAndMeterConfig {
 
         @Bean
         CostEstimator costEstimator() {
@@ -138,6 +160,16 @@ class AgentFlow4jBudgetIntegrationTest {
         @Bean
         CostMeter costMeter() {
             return CostMeter.perCall();
+        }
+    }
+
+    @Configuration
+    @ImportAutoConfiguration(AgentFlow4jAutoConfiguration.class)
+    static class UserOverrideConfig {
+
+        @Bean
+        BudgetPolicy budgetPolicy() {
+            return BudgetPolicy.NOOP;
         }
     }
 }

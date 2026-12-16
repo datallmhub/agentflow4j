@@ -8,6 +8,8 @@ import io.github.datallmhub.agentflow4j.squad.RoutingStrategy;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -17,6 +19,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Scope;
 
 @AutoConfiguration
 @ConditionalOnProperty(prefix = "agentflow4j", name = "enabled", havingValue = "true",
@@ -40,14 +43,32 @@ public class AgentFlow4jAutoConfiguration {
     }
 
     @Bean
+    @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
     @ConditionalOnMissingBean
     @Conditional(OnAnyBudgetLimitCondition.class)
     BudgetPolicy budgetPolicy(AgentFlow4jBudgetProperties properties,
                               ObjectProvider<CostEstimator> costEstimatorProvider,
                               ObjectProvider<CostMeter> costMeterProvider) {
+        CostMeter meter = costMeterProvider.getIfAvailable();
+        if (meter == null) {
+            throw new IllegalStateException(
+                    "agentflow4j.budget.* is configured, which requires a CostMeter bean "
+                            + "(for example CostMeter.perCall() or CostMeter.totalTokens().scaledBy(...)). "
+                            + "Define a CostMeter bean or remove the agentflow4j.budget.* limit properties.");
+        }
         CostEstimator estimator = costEstimatorProvider.getIfAvailable(CostEstimator::zero);
-        CostMeter meter = costMeterProvider.getIfAvailable(CostMeter::totalTokens);
         return BudgetPolicy.hierarchical(properties.toBudgetLimits(), estimator, meter);
+    }
+
+    @Bean
+    @Conditional(OnAnyBudgetLimitCondition.class)
+    SmartInitializingSingleton budgetCostMeterValidator(ObjectProvider<CostMeter> costMeterProvider,
+                                                        ObjectProvider<BudgetPolicy> budgetPolicyProvider) {
+        return () -> {
+            if (costMeterProvider.getIfAvailable() == null) {
+                budgetPolicyProvider.getIfAvailable();
+            }
+        };
     }
 
     @Bean

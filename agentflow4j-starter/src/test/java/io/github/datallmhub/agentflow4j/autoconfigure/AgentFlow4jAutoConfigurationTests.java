@@ -14,6 +14,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -90,14 +91,20 @@ class AgentFlow4jAutoConfigurationTests {
     }
 
     @Test
-    void budgetPolicyAbsentWhenOnlyCurrencyConfigured() {
-        runner.withPropertyValues("agentflow4j.budget.currency=EUR")
-                .run(ctx -> assertThat(ctx).doesNotHaveBean(BudgetPolicy.class));
+    void budgetPolicyFailsWhenLimitConfiguredWithoutCostMeterBean() {
+        runner.withPropertyValues("agentflow4j.budget.per-run=2.00")
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    assertThat(ctx.getStartupFailure())
+                            .hasRootCauseInstanceOf(IllegalStateException.class)
+                            .hasStackTraceContaining("CostMeter");
+                });
     }
 
     @Test
     void budgetPolicyRegisteredWhenOnlyPerRunConfigured() {
-        runner.withPropertyValues("agentflow4j.budget.per-run=2.00")
+        runner.withUserConfiguration(CostMeterConfig.class)
+                .withPropertyValues("agentflow4j.budget.per-run=2.00")
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(BudgetPolicy.class);
                     BudgetPolicy policy = ctx.getBean(BudgetPolicy.class);
@@ -111,7 +118,8 @@ class AgentFlow4jAutoConfigurationTests {
 
     @Test
     void budgetPolicyRegisteredWhenOnlyPerNodeConfigured() {
-        runner.withPropertyValues("agentflow4j.budget.per-node=0.50")
+        runner.withUserConfiguration(CostMeterConfig.class)
+                .withPropertyValues("agentflow4j.budget.per-node=0.50")
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(BudgetPolicy.class);
                     BudgetPolicy policy = ctx.getBean(BudgetPolicy.class);
@@ -125,7 +133,8 @@ class AgentFlow4jAutoConfigurationTests {
 
     @Test
     void budgetPolicyRegisteredWhenOnlyPerCallConfigured() {
-        runner.withPropertyValues("agentflow4j.budget.per-call=0.05")
+        runner.withUserConfiguration(CostMeterConfig.class)
+                .withPropertyValues("agentflow4j.budget.per-call=0.05")
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(BudgetPolicy.class);
                     BudgetPolicy policy = ctx.getBean(BudgetPolicy.class);
@@ -138,15 +147,31 @@ class AgentFlow4jAutoConfigurationTests {
     }
 
     @Test
+    void budgetPolicyIsPrototypeScopedReturningFreshInstancesPerLookup() {
+        runner.withUserConfiguration(CostMeterConfig.class)
+                .withPropertyValues("agentflow4j.budget.per-run=2.00")
+                .run(ctx -> {
+                    ObjectProvider<BudgetPolicy> provider = ctx.getBeanProvider(BudgetPolicy.class);
+                    BudgetPolicy first = provider.getObject();
+                    BudgetPolicy second = provider.getObject();
+
+                    assertThat(first).isNotSameAs(second);
+
+                    first.record("node", AgentResult.ofText("ok"));
+                    assertThat(first.spent(BudgetPolicy.Scope.RUN, "node")).isEqualTo(1.0);
+                    assertThat(second.spent(BudgetPolicy.Scope.RUN, "node")).isZero();
+                });
+    }
+
+    @Test
     void budgetPolicyBindsAllLimitsAndDisabledWhenStarterDisabled() {
-        runner.withPropertyValues(
+        runner.withUserConfiguration(CostMeterConfig.class)
+                .withPropertyValues(
                         "agentflow4j.budget.per-run=2.00",
                         "agentflow4j.budget.per-node=0.50",
-                        "agentflow4j.budget.per-call=0.05",
-                        "agentflow4j.budget.currency=EUR")
+                        "agentflow4j.budget.per-call=0.05")
                 .run(ctx -> {
                     AgentFlow4jBudgetProperties props = ctx.getBean(AgentFlow4jBudgetProperties.class);
-                    assertThat(props.currency()).isEqualTo("EUR");
                     assertThat(props.hasAnyLimit()).isTrue();
                     BudgetPolicy policy = ctx.getBean(BudgetPolicy.class);
                     assertThat(policy).isInstanceOfSatisfying(HierarchicalBudgetPolicy.class, h -> {
@@ -163,7 +188,7 @@ class AgentFlow4jAutoConfigurationTests {
     }
 
     @Test
-    void userDefinedBudgetPolicyTakesPrecedence() {
+    void userDefinedBudgetPolicyTakesPrecedenceWithoutCostMeter() {
         runner.withUserConfiguration(CustomBudgetPolicyConfig.class)
                 .withPropertyValues("agentflow4j.budget.per-run=2.00")
                 .run(ctx -> {
@@ -185,16 +210,15 @@ class AgentFlow4jAutoConfigurationTests {
     }
 
     @Test
-    void budgetPropertiesDefaultsAndLimitsHelperCoverAllBranches() {
-        AgentFlow4jBudgetProperties empty = new AgentFlow4jBudgetProperties(null, null, null, null);
-        assertThat(empty.currency()).isEqualTo("USD");
+    void budgetPropertiesHelpersCoverAllBranches() {
+        AgentFlow4jBudgetProperties empty = new AgentFlow4jBudgetProperties(null, null, null);
         assertThat(empty.hasAnyLimit()).isFalse();
+        assertThat(empty.toBudgetLimits().perRun()).isEqualTo(Double.POSITIVE_INFINITY);
 
-        AgentFlow4jBudgetProperties blank = new AgentFlow4jBudgetProperties(1.0, null, null, "   ");
-        assertThat(blank.currency()).isEqualTo("USD");
-        assertThat(blank.hasAnyLimit()).isTrue();
-        assertThat(blank.toBudgetLimits().perRun()).isEqualTo(1.0);
-        assertThat(blank.toBudgetLimits().perNode()).isEqualTo(Double.POSITIVE_INFINITY);
+        AgentFlow4jBudgetProperties runOnly = new AgentFlow4jBudgetProperties(1.0, null, null);
+        assertThat(runOnly.hasAnyLimit()).isTrue();
+        assertThat(runOnly.toBudgetLimits().perRun()).isEqualTo(1.0);
+        assertThat(runOnly.toBudgetLimits().perNode()).isEqualTo(Double.POSITIVE_INFINITY);
     }
 
     @Configuration
@@ -210,6 +234,14 @@ class AgentFlow4jAutoConfigurationTests {
         @Bean
         ChatClient chatClient() {
             return mock(ChatClient.class, Answers.RETURNS_DEEP_STUBS);
+        }
+    }
+
+    @Configuration
+    static class CostMeterConfig {
+        @Bean
+        CostMeter costMeter() {
+            return CostMeter.perCall();
         }
     }
 
