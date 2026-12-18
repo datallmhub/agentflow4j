@@ -17,8 +17,10 @@ When `agentflow4j-starter` is on the classpath and a `MeterRegistry` bean is pre
 agentflow4j:
   observability:
     metrics: true      # default; disable to skip the Micrometer listener
-    events:  true      # default; controls AgentEvent emission from invokeStream
 ```
+
+The deprecated `agentflow4j.observability.events` setting is still accepted for
+compatibility, but it does not control the events emitted by `invokeStream()`.
 
 ## Custom listeners
 

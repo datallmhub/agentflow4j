@@ -123,9 +123,13 @@ The default policy on an `ExecutorAgent.Builder` is `ToolPolicy.ALLOW_ALL`. No w
 
 ## Relationship to other governance pieces
 
-`ToolPolicy` is the first piece of a wider governance story. Companion pieces planned:
+`ToolPolicy` is one of four governance policies that compose on the same graph:
 
-- **`StatePolicy`**: control read / write access per `StateKey<T>`.
-- **`ApprovalGate`**: pause the workflow on flagged operations using the existing `InterruptRequest` + checkpoint flow.
+| Concern | Policy / gate |
+|---|---|
+| What tools may run | `ToolPolicy` |
+| What state may change | [`StatePolicy`](state-policy.md) |
+| What nodes need a human | [`ApprovalGate`](approval-gate.md) |
+| What a run may spend | [`BudgetPolicy`](resilience.md#6-budget-policy-cost-gate) |
 
 Each policy ships independently, so adopters can pick exactly the level of governance they need.

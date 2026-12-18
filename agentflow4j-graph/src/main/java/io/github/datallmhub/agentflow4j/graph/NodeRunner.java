@@ -38,31 +38,40 @@ final class NodeRunner {
 
     private AgentResult tryStream(Node node, AgentContext context,
                                   FluxSink<AgentEvent> sink, int retryCount) {
-        java.util.concurrent.atomic.AtomicReference<AgentResult> holder =
-                new java.util.concurrent.atomic.AtomicReference<>();
         try {
-            for (AgentEvent event : node.executeStream(context).toIterable()) {
-                if (event instanceof AgentEvent.Completed completed) {
-                    holder.set(completed.result());
-                }
-                else {
-                    sink.next(event);
-                }
+            CircuitBreakerPolicy cb = node.circuitBreaker();
+            AgentResult result = cb != null
+                    ? cb.execute(node.name(), () -> consumeStream(node, context, sink))
+                    : consumeStream(node, context, sink);
+            AgentError err = result.error();
+            if (err != null) {
+                return AgentResult.failed(err.withRetryCount(retryCount));
             }
+            return result;
         }
         catch (Throwable t) {
             reactor.core.Exceptions.throwIfJvmFatal(t);
             return AgentResult.failed(new AgentError(node.name(), t, retryCount));
         }
-        AgentResult result = holder.get();
-        if (result == null) {
-            return AgentResult.failed(new AgentError(node.name(),
-                    new IllegalStateException("Node stream did not emit a Completed event"),
-                    retryCount));
+    }
+
+    /**
+     * Drains the node's event stream into {@code sink} and returns the result
+     * carried by the terminal {@link AgentEvent.Completed} event.
+     */
+    private static AgentResult consumeStream(Node node, AgentContext context,
+                                             FluxSink<AgentEvent> sink) {
+        AgentResult result = null;
+        for (AgentEvent event : node.executeStream(context).toIterable()) {
+            if (event instanceof AgentEvent.Completed completed) {
+                result = completed.result();
+            }
+            else {
+                sink.next(event);
+            }
         }
-        AgentError err = result.error();
-        if (err != null) {
-            return AgentResult.failed(err.withRetryCount(retryCount));
+        if (result == null) {
+            throw new IllegalStateException("Node stream did not emit a Completed event");
         }
         return result;
     }

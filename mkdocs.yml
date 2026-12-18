@@ -9,6 +9,10 @@ edit_uri: edit/main/docs/
 
 docs_dir: docs
 
+validation:
+  links:
+    anchors: warn
+
 extra_css:
   - stylesheets/extra.css
 
@@ -80,6 +84,7 @@ nav:
       - Two API levels: two-api-levels.md
       - LLM providers: llm-providers.md
       - Typed state: state.md
+      - Using AF4J from Kotlin: kotlin.md
   - Governance:
       - Tool policy: tool-policy.md
       - MCP tools: mcp.md
