@@ -286,6 +286,36 @@ Need something simpler than dollars?
 - The policy gates **before every attempt, including retries**: a flaky node will not silently chew through your run budget.
 - Counters live on the `BudgetPolicy` instance. Use a fresh instance per run (or per tenant) if you do not want spending to carry over.
 
+### Spring Boot auto-configuration
+
+With `agentflow4j-starter`, you can declare limits in `application.yml` instead of constructing `BudgetLimits` by hand. At least one limit (`per-run`, `per-node`, or `per-call`) must be set, and a `CostMeter` bean is required so limits match the unit your meter reports (`CostEstimator` defaults to `CostEstimator.zero()` if omitted):
+
+```yaml
+agentflow4j:
+  budget:
+    per-run: 2.00
+    per-node: 0.50
+    per-call: 0.05
+```
+
+```java
+@Bean
+CostMeter costMeter() {
+    return CostMeter.totalTokens().scaledBy(0.002 / 1000.0);
+}
+```
+
+The auto-configured `BudgetPolicy` bean is **prototype-scoped**: each `getObject()` returns fresh spend counters. A graph keeps the policy it was built with, so build the graph for each run (or each tenant) with a new policy from `ObjectProvider<BudgetPolicy>`:
+
+```java
+AgentGraph graph = AgentGraph.builder()
+        .addNode("research", researchAgent)
+        .addNode("write", writerAgent)
+        .addEdge("research", "write")
+        .budgetPolicy(budgetPolicyProvider.getObject())
+        .build();
+```
+
 ### Cost-aware routing (budget-aware router)
 
 A budget can do more than halt a run: it can *degrade gracefully*. The
