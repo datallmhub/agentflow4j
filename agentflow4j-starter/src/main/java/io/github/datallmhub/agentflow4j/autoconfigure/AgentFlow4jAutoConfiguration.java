@@ -56,19 +56,25 @@ public class AgentFlow4jAutoConfiguration {
                             + "(for example CostMeter.perCall() or CostMeter.totalTokens().scaledBy(...)). "
                             + "Define a CostMeter bean or remove the agentflow4j.budget.* limit properties.");
         }
-        CostEstimator estimator = costEstimatorProvider.getIfAvailable(CostEstimator::zero);
+        CostEstimator estimator = costEstimatorProvider.getIfAvailable();
+        if (estimator == null) {
+            if (properties.perCall() != null) {
+                throw new IllegalStateException(
+                        "agentflow4j.budget.per-call is configured, which requires a CostEstimator bean: "
+                                + "the limit is checked against the estimated cost before the call runs. "
+                                + "Define a CostEstimator bean or remove agentflow4j.budget.per-call.");
+            }
+            estimator = CostEstimator.zero();
+        }
         return BudgetPolicy.hierarchical(properties.toBudgetLimits(), estimator, meter);
     }
 
+    // A prototype bean is only created on lookup: create one at startup so that an invalid
+    // budget configuration fails there instead of in the first run.
     @Bean
     @Conditional(OnAnyBudgetLimitCondition.class)
-    SmartInitializingSingleton budgetCostMeterValidator(ObjectProvider<CostMeter> costMeterProvider,
-                                                        ObjectProvider<BudgetPolicy> budgetPolicyProvider) {
-        return () -> {
-            if (costMeterProvider.getIfAvailable() == null) {
-                budgetPolicyProvider.getIfAvailable();
-            }
-        };
+    SmartInitializingSingleton budgetPolicyValidator(ObjectProvider<BudgetPolicy> budgetPolicyProvider) {
+        return budgetPolicyProvider::getIfUnique;
     }
 
     @Bean

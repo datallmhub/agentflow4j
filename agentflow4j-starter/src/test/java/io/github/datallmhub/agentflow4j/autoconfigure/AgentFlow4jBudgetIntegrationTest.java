@@ -143,6 +143,11 @@ class AgentFlow4jBudgetIntegrationTest {
     static class MeteredConfig {
 
         @Bean
+        CostEstimator costEstimator() {
+            return (node, ctx) -> 0.04;
+        }
+
+        @Bean
         CostMeter costMeter() {
             return (node, result) -> 0.04;
         }

@@ -134,6 +134,37 @@ class AgentFlow4jAutoConfigurationTests {
     }
 
     @Test
+    void budgetPolicyFailsWhenPerCallConfiguredWithoutCostEstimatorBean() {
+        runner.withUserConfiguration(CostMeterConfig.class)
+                .withPropertyValues("agentflow4j.budget.per-call=0.05")
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    assertThat(ctx.getStartupFailure())
+                            .hasRootCauseInstanceOf(IllegalStateException.class)
+                            .hasStackTraceContaining("CostEstimator");
+                });
+    }
+
+    @Test
+    void negativeBudgetLimitFailsAtStartup() {
+        runner.withUserConfiguration(CostMeterConfig.class)
+                .withPropertyValues("agentflow4j.budget.per-run=-1")
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    assertThat(ctx.getStartupFailure())
+                            .hasRootCauseInstanceOf(IllegalArgumentException.class);
+                });
+    }
+
+    @Test
+    void severalUserDefinedBudgetPoliciesNeedNoCostBeans() {
+        runner.withBean("first", BudgetPolicy.class, () -> BudgetPolicy.NOOP)
+                .withBean("second", BudgetPolicy.class, () -> BudgetPolicy.NOOP)
+                .withPropertyValues("agentflow4j.budget.per-call=0.05")
+                .run(ctx -> assertThat(ctx).hasNotFailed());
+    }
+
+    @Test
     void budgetPolicyRegisteredWhenOnlyPerRunConfigured() {
         runner.withUserConfiguration(CostMeterConfig.class)
                 .withPropertyValues("agentflow4j.budget.per-run=2.00")
@@ -166,6 +197,7 @@ class AgentFlow4jAutoConfigurationTests {
     @Test
     void budgetPolicyRegisteredWhenOnlyPerCallConfigured() {
         runner.withUserConfiguration(CostMeterConfig.class)
+                .withBean(CostEstimator.class, CostEstimator::perCall)
                 .withPropertyValues("agentflow4j.budget.per-call=0.05")
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(BudgetPolicy.class);
@@ -198,6 +230,7 @@ class AgentFlow4jAutoConfigurationTests {
     @Test
     void budgetPolicyBindsAllLimitsAndDisabledWhenStarterDisabled() {
         runner.withUserConfiguration(CostMeterConfig.class)
+                .withBean(CostEstimator.class, CostEstimator::perCall)
                 .withPropertyValues(
                         "agentflow4j.budget.per-run=2.00",
                         "agentflow4j.budget.per-node=0.50",
