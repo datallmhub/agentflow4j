@@ -81,8 +81,7 @@ spring:
     mistralai:
       api-key: ${MISTRAL_API_KEY}   # resolved from your shell, never committed
       chat:
-        options:
-          model: mistral-small-latest
+        model: mistral-small-latest
 ```
 
 Spring AI auto-configures a `ChatClient`. Wrap it in an `ExecutorAgent`:

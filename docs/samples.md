@@ -4,11 +4,14 @@ The `agentflow4j-samples` module ships ready-to-run examples. All of them work w
 
 ## Running
 
+Build and install the modules once, then run the samples module:
+
 ```bash
+mvn install -DskipTests -q
 mvn -pl agentflow4j-samples exec:java
 ```
 
-This runs the default sample (`MultiAgentCoordination`). To run another, override `exec.mainClass`:
+This runs the default sample (`SupportTriageDemo`). To run another, override `exec.mainClass`:
 
 ```bash
 mvn -pl agentflow4j-samples exec:java \
@@ -30,7 +33,7 @@ mvn -pl agentflow4j-samples exec:java \
 ## Playground
 
 ```bash
-mvn -pl agentflow4j-samples -am exec:java \
+mvn -pl agentflow4j-samples exec:java \
     -Dexec.mainClass=io.github.datallmhub.agentflow4j.samples.playground.PlaygroundDemo
 ```
 
