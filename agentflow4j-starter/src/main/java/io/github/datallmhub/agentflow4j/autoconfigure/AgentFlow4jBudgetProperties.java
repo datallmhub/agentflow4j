@@ -11,7 +11,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param perRun  total cost ceiling for one graph run ({@code null} leaves run spend unbounded)
  * @param perNode cost ceiling for a single node across all attempts ({@code null} leaves node spend unbounded)
- * @param perCall cost ceiling for a single attempt ({@code null} leaves call spend unbounded)
+ * @param perCall estimated cost ceiling for a single attempt, requires a
+ *                {@link io.github.datallmhub.agentflow4j.graph.CostEstimator} bean
+ *                ({@code null} leaves call spend unbounded)
  */
 @ConfigurationProperties("agentflow4j.budget")
 public record AgentFlow4jBudgetProperties(

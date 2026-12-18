@@ -288,7 +288,12 @@ Need something simpler than dollars?
 
 ### Spring Boot auto-configuration
 
-With `agentflow4j-starter`, you can declare limits in `application.yml` instead of constructing `BudgetLimits` by hand. At least one limit (`per-run`, `per-node`, or `per-call`) must be set, and a `CostMeter` bean is required so limits match the unit your meter reports (`CostEstimator` defaults to `CostEstimator.zero()` if omitted):
+With `agentflow4j-starter`, you can declare limits in `application.yml` instead of constructing `BudgetLimits` by hand. Set at least one of `per-run`, `per-node` and `per-call`, and define the beans they need:
+
+- A `CostMeter` is always required, so that limits match the unit your meter reports.
+- A `CostEstimator` is required with `per-call`, which is checked against the estimated cost before the call runs. Without `per-call` it is optional and defaults to `CostEstimator.zero()`: a call that goes over `per-node` or `per-run` completes, and the next attempt is refused.
+
+The application fails to start if a required bean is missing or a limit is negative.
 
 ```yaml
 agentflow4j:
@@ -299,9 +304,22 @@ agentflow4j:
 ```
 
 ```java
+static final double DOLLARS_PER_TOKEN = 0.002 / 1000.0;
+
 @Bean
 CostMeter costMeter() {
-    return CostMeter.totalTokens().scaledBy(0.002 / 1000.0);
+    return CostMeter.totalTokens().scaledBy(DOLLARS_PER_TOKEN);
+}
+
+@Bean
+CostEstimator costEstimator() {
+    return (node, ctx) -> {
+        int promptTokens = ctx.messages().stream()
+                .mapToInt(m -> m.getText().length() / 4)    // rough heuristic
+                .sum();
+        int worstCaseCompletion = 1024;
+        return (promptTokens + worstCaseCompletion) * DOLLARS_PER_TOKEN;
+    };
 }
 ```
 
