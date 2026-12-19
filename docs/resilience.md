@@ -186,11 +186,11 @@ upstream rather than assuming every retry reaches the agent.
 
 ## 4. Loop Prevention
 
-Graphs can accidentally create infinite loops. We provide a **max-steps** guardrail to ensure that a workflow eventually terminates.
+Graphs can accidentally create infinite loops. We provide a **max-iterations** guardrail to ensure that a workflow eventually terminates.
 
 ```java
 AgentGraph graph = AgentGraph.builder()
-    .maxSteps(10) // Fails if more than 10 transitions occur
+    .maxIterations(10) // Fails if more than 10 iterations occur
     .build();
 ```
 
