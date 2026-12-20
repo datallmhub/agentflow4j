@@ -121,6 +121,81 @@ public final class AgentGraph implements Agent {
         return edges;
     }
 
+    /**
+     * Exports the graph structure as a Graphviz DOT string for debugging and
+     * visualization. Paste the output into any Graphviz renderer (e.g.
+     * <a href="https://dreampuf.github.io/GraphvizOnline/">GraphvizOnline</a>).
+     *
+     * <ul>
+     *   <li>The entry node is drawn with a bold border.</li>
+     *   <li>Conditional edges are dashed; OnResult edges are dotted.</li>
+     *   <li>Graph-level policies (ApprovalGate, ErrorPolicy) appear as a
+     *       graph attribute when non-default.</li>
+     * </ul>
+     */
+    public String toDot() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("digraph ").append(quoteDot(name)).append(" {\n");
+        sb.append("  rankdir=LR;\n");
+
+        // Graph-level policy annotations
+        List<String> policies = new ArrayList<>();
+        if (approvalGate != ApprovalGate.NONE) {
+            policies.add("ApprovalGate");
+        }
+        if (errorPolicy != ErrorPolicy.FAIL_FAST) {
+            policies.add("ErrorPolicy=" + errorPolicy);
+        }
+        if (statePolicy != StatePolicy.ALLOW_ALL) {
+            policies.add("StatePolicy");
+        }
+        if (!policies.isEmpty()) {
+            sb.append("  label=").append(quoteDot(String.join(", ", policies))).append(";\n");
+        }
+
+        // Nodes
+        for (String node : nodes.keySet()) {
+            sb.append("  ").append(quoteDot(node));
+            List<String> attrs = new ArrayList<>();
+            attrs.add("label=" + quoteDot(node));
+            if (node.equals(entryNode)) {
+                attrs.add("style=bold");
+            }
+            if (rejectionRoutes.containsKey(node)) {
+                attrs.add("fillcolor=orange");
+                attrs.add("style=filled");
+                attrs.add("tooltip=" + quoteDot("rejection -> " + rejectionRoutes.get(node)));
+            }
+            sb.append(" [").append(String.join(", ", attrs)).append("];\n");
+        }
+
+        // Edges
+        for (Edge edge : edges) {
+            sb.append("  ").append(quoteDot(edge.from())).append(" -> ").append(quoteDot(edge.to()));
+            if (edge instanceof Edge.Conditional) {
+                sb.append(" [style=dashed, label=" + quoteDot("conditional") + "]");
+            }
+            else if (edge instanceof Edge.OnResult) {
+                sb.append(" [style=dotted, label=" + quoteDot("onResult") + "]");
+            }
+            sb.append(";\n");
+        }
+
+        // Rejection routes as special edges
+        for (Map.Entry<String, String> route : rejectionRoutes.entrySet()) {
+            sb.append("  ").append(quoteDot(route.getKey())).append(" -> ")
+              .append(quoteDot(route.getValue()))
+              .append(" [style=dashed, color=red, label=" + quoteDot("rejection") + "];\n");
+        }
+
+        sb.append("}\n");
+        return sb.toString();
+    }
+
+    private static String quoteDot(String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
     public AgentResult invoke(AgentContext initial) {
         return invoke(initial, RunOptions.defaults());
     }

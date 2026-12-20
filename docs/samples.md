@@ -30,6 +30,7 @@ mvn -pl agentflow4j-samples exec:java \
 | `HnRadarDemo` | Four-node graph (`parse` → `search` → `classify` → `synthesize`) that produces a short Markdown digest of Hacker News stories. Requires network access to the public Hacker News Algolia API. | no |
 | `ResearchSquad` | Graph factory (`build(...)`, no `main` method) for a four-stage workflow (`coordinate` → `research` → `analyze` → `write`). `ResearchSquadTests` exercises it with mock agents. | no (with mock agents) |
 | `MistralIntegrationDemo` | End-to-end with a real Mistral LLM | yes (`MISTRAL_API_KEY`) |
+| `ClaudeResearchDemo` | End-to-end with Anthropic Claude: executor, coordinator, graph pipeline, conditional routing | yes (`ANTHROPIC_API_KEY`) |
 | `playground.PlaygroundDemo` | Spring Boot web app exposing `@Bean Agent`s through the playground UI | no (offline agents) / yes (real LLM) |
 
 ## Playground
