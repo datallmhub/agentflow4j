@@ -19,12 +19,13 @@ public final class MicrometerAgentListener implements AgentListener {
 
     @Override
     public void onNodeExit(String graphName, String nodeName, AgentResult result, long durationNanos) {
-        String status = result.hasError() ? "error" : "success";
+        String outcome = result.isInterrupted() ? "interrupted"
+                : result.hasError() ? "error" : "success";
         registry.counter("agents.execution.count",
-                Tags.of("agent", nodeName, "graph", graphName, "status", status))
+                Tags.of("agent", nodeName, "graph", graphName, "status", outcome))
                 .increment();
         Timer.builder("agents.execution.duration")
-                .tags("agent", nodeName, "graph", graphName)
+                .tags("agent", nodeName, "graph", graphName, "outcome", outcome)
                 .register(registry)
                 .record(durationNanos, TimeUnit.NANOSECONDS);
     }

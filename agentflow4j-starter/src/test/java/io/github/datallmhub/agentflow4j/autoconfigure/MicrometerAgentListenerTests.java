@@ -21,7 +21,7 @@ class MicrometerAgentListenerTests {
                 "agent", "node-x", "graph", "graph-a", "status", "success").count())
                 .isEqualTo(1.0);
         assertThat(registry.timer("agents.execution.duration",
-                "agent", "node-x", "graph", "graph-a").count())
+                "agent", "node-x", "graph", "graph-a", "outcome", "success").count())
                 .isEqualTo(1L);
     }
 
@@ -36,6 +36,25 @@ class MicrometerAgentListenerTests {
         assertThat(registry.counter("agents.execution.count",
                 "agent", "node-x", "graph", "graph-a", "status", "error").count())
                 .isEqualTo(1.0);
+        assertThat(registry.timer("agents.execution.duration",
+                "agent", "node-x", "graph", "graph-a", "outcome", "error").count())
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void onNodeExitInterruptedTagsStatusAndOutcomeInterrupted() {
+        MeterRegistry registry = new SimpleMeterRegistry();
+        MicrometerAgentListener listener = new MicrometerAgentListener(registry);
+
+        listener.onNodeExit("graph-a", "node-x",
+                AgentResult.interrupted("approval required"), 0L);
+
+        assertThat(registry.counter("agents.execution.count",
+                "agent", "node-x", "graph", "graph-a", "status", "interrupted").count())
+                .isEqualTo(1.0);
+        assertThat(registry.timer("agents.execution.duration",
+                "agent", "node-x", "graph", "graph-a", "outcome", "interrupted").count())
+                .isEqualTo(1L);
     }
 
     @Test
