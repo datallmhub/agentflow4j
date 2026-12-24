@@ -142,7 +142,7 @@ public final class AgentGraph implements Agent {
                     new Checkpoint(runId, entryNode, start, 0, null)).revision();
         }
         return run(start, List.of(entryNode), 0, runId, deadline(options.timeout()),
-                Set.of(), Map.of(), revision, recorderFor(runId));
+                Set.of(), Map.of(), revision, recorderFor(runId), Map.of());
     }
 
     private RunRecorder recorderFor(@Nullable String runId) {
@@ -196,8 +196,14 @@ public final class AgentGraph implements Agent {
         Checkpoint cp = requireCheckpointStore().load(runId)
                 .orElseThrow(() -> new IllegalStateException(
                         "No checkpoint found for runId=" + runId));
+        if (!options.settledNodes().isEmpty()) {
+            requireInDoubt(cp, options.settledNodes().keySet());
+        }
         if (exclusiveResume && !cp.isInterrupted() && !options.takeOver()) {
-            throw new RunInDoubtException(runId, cp.nextNodes());
+            List<String> undecided = undecidedNodes(cp, options.settledNodes().keySet());
+            if (!undecided.isEmpty()) {
+                throw new RunInDoubtException(runId, undecided);
+            }
         }
         List<ApprovalGrant> grants = new ArrayList<>();
         for (String approved : options.approvedNodes()) {
@@ -259,6 +265,8 @@ public final class AgentGraph implements Agent {
         }
         Set<String> completed = new java.util.LinkedHashSet<>(cp.completedNodes());
         completed.removeAll(options.invalidatedNodes());
+        // In a loop, a node may have completed before the visit that is settled now.
+        completed.removeAll(options.settledNodes().keySet());
         List<String> frontier = new ArrayList<>(cp.nextNodes());
         for (Map.Entry<String, String> rejection : options.rejectedNodes().entrySet()) {
             String rejected = rejection.getKey();
@@ -277,7 +285,40 @@ public final class AgentGraph implements Agent {
             return AgentResult.interrupted(new InterruptRequest(reason, options.rejectedNodes()));
         }
         return run(context, frontier, cp.iterations(), runId, null, completed, cp.resultRoutes(),
-                cp.revision(), recorder);
+                cp.revision(), recorder, options.settledNodes());
+    }
+
+    /** Fails unless each of {@code settled} may have been running when the run stopped. */
+    private void requireInDoubt(Checkpoint cp, Set<String> settled) {
+        if (!exclusiveResume) {
+            throw new IllegalStateException("Run '" + cp.runId() + "' cannot be settled: only a graph built with"
+                    + " exclusiveResume(true) knows that a run is in doubt");
+        }
+        if (cp.isInterrupted()) {
+            throw new IllegalStateException("Run '" + cp.runId() + "' is not in doubt: it is paused before "
+                    + cp.nextNodes() + ", so there is no result to settle");
+        }
+        List<String> started = startedNodes(cp.nextNodes());
+        for (String node : settled) {
+            if (!started.contains(node)) {
+                throw new IllegalStateException("Node '" + node + "' of run '" + cp.runId()
+                        + "' is not in doubt: the run stopped at " + started);
+            }
+        }
+    }
+
+    /** The nodes nobody has decided about: all of them when none is settled. */
+    private List<String> undecidedNodes(Checkpoint cp, Set<String> settled) {
+        if (settled.isEmpty()) {
+            return cp.nextNodes();
+        }
+        return startedNodes(cp.nextNodes()).stream().filter(node -> !settled.contains(node)).toList();
+    }
+
+    /** The nodes of a frontier that a wave runs: a join that waits for another one is not started yet. */
+    private List<String> startedNodes(List<String> frontier) {
+        List<String> ready = frontier.stream().filter(node -> !routing.waitsForFrontier(node, frontier)).toList();
+        return ready.isEmpty() ? frontier : ready;
     }
 
     @Nullable
@@ -304,8 +345,11 @@ public final class AgentGraph implements Agent {
     private AgentResult run(AgentContext context, List<String> startFrontier,
                             int startIterations, @Nullable String runId,
                             @Nullable Long deadlineNanos, Set<String> alreadyCompleted,
-                            Map<String, String> startRoutes, long startRevision, RunRecorder recorder) {
+                            Map<String, String> startRoutes, long startRevision, RunRecorder recorder,
+                            Map<String, AgentResult> settledNodes) {
         log.info("graph.start: graph={}", name);
+        // Consumed by the first wave, which holds every settled node: a loop can revisit them.
+        Map<String, AgentResult> settled = settledNodes;
         List<String> frontier = List.copyOf(startFrontier);
         // Nodes a previous attempt of this run completed. Each entry is consumed
         // the first time it is skipped, so a loop can still revisit the node.
@@ -374,7 +418,8 @@ public final class AgentGraph implements Agent {
                 }
             }
             List<NodeAttempt> attempts = toRun.isEmpty() ? List.of()
-                    : runWave(toRun, context, recorder, deadlineNanos);
+                    : runWave(toRun, context, recorder, deadlineNanos, settled);
+            settled = Map.of();
 
             // A node held back by an ApprovalGate never ran: it stays on the frontier.
             List<String> pending = new ArrayList<>();
@@ -513,16 +558,17 @@ public final class AgentGraph implements Agent {
      * it returns.
      */
     private List<NodeAttempt> runWave(List<String> frontier, AgentContext context, RunRecorder recorder,
-                                      @Nullable Long deadlineNanos) {
+                                      @Nullable Long deadlineNanos, Map<String, AgentResult> settled) {
         if (frontier.size() == 1) {
-            return List.of(attemptNode(frontier.get(0), context, recorder));
+            String node = frontier.get(0);
+            return List.of(attemptNode(node, context, recorder, settled.get(node)));
         }
         int threads = Math.min(maxConcurrency, frontier.size());
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
         try {
             List<java.util.concurrent.Future<NodeAttempt>> futures = new ArrayList<>(frontier.size());
             for (String node : frontier) {
-                futures.add(pool.submit(() -> attemptNode(node, context, recorder)));
+                futures.add(pool.submit(() -> attemptNode(node, context, recorder, settled.get(node))));
             }
             List<NodeAttempt> attempts = new ArrayList<>(frontier.size());
             for (int i = 0; i < futures.size(); i++) {
@@ -588,13 +634,18 @@ public final class AgentGraph implements Agent {
         return new NodeAttempt(node, AgentResult.failed(AgentError.of(node, cause)), false);
     }
 
-    /** Runs a single node: approval gate, retries, budget, state policy, listeners. */
-    private NodeAttempt attemptNode(String nodeName, AgentContext context, RunRecorder recorder) {
+    /**
+     * Runs a single node: approval gate, retries, budget, state policy, listeners.
+     * With a {@code settled} result the node already ran: only the state policy
+     * and the listeners are left.
+     */
+    private NodeAttempt attemptNode(String nodeName, AgentContext context, RunRecorder recorder,
+                                    @Nullable AgentResult settled) {
         Node node = nodes.get(nodeName);
         recorder.enter(nodeName);
         dispatcher.notifyEnter(nodeName, context);
 
-        AgentResult approvalInterrupt = gateApproval(nodeName, context);
+        AgentResult approvalInterrupt = settled != null ? null : gateApproval(nodeName, context);
         if (approvalInterrupt != null) {
             recorder.approvalRequired(nodeName, approvalInterrupt.interrupt().reason());
             dispatcher.notifyApprovalRequired((ApprovalRequest) approvalInterrupt.interrupt().payload());
@@ -602,7 +653,11 @@ public final class AgentGraph implements Agent {
             return new NodeAttempt(nodeName, approvalInterrupt, true);
         }
 
-        NodeOutcome outcome = enforceStatePolicy(nodeName, nodeRunner.execute(node, context));
+        if (settled != null) {
+            log.info("graph.node.settled: graph={} node={}", name, nodeName);
+        }
+        NodeOutcome outcome = enforceStatePolicy(nodeName,
+                settled != null ? new NodeOutcome(settled, 0L) : nodeRunner.execute(node, context));
         recorder.exit(nodeName, outcome.durationNanos());
         dispatcher.notifyToolCalls(nodeName, outcome.result());
         dispatcher.notifyExit(nodeName, outcome.result(), outcome.durationNanos());
