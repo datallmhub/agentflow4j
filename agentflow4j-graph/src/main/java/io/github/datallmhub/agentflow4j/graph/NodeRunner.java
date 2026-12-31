@@ -1,5 +1,7 @@
 package io.github.datallmhub.agentflow4j.graph;
 
+import java.util.function.Consumer;
+
 import io.github.datallmhub.agentflow4j.core.AgentContext;
 import io.github.datallmhub.agentflow4j.core.AgentError;
 import io.github.datallmhub.agentflow4j.core.AgentEvent;
@@ -8,7 +10,6 @@ import io.github.datallmhub.agentflow4j.core.InterruptRequest;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.FluxSink;
 
 /**
  * Runs one node of a graph under its policies: the budget is reserved before
@@ -31,18 +32,18 @@ final class NodeRunner {
         this.budgetPolicy = budgetPolicy;
     }
 
-    /** Streams the node: its events go to {@code sink}, its result comes back. */
-    NodeOutcome stream(Node node, AgentContext context, FluxSink<AgentEvent> sink) {
-        return runWithPolicy(node, context, retryCount -> tryStream(node, context, sink, retryCount));
+    /** Streams the node: its events go to {@code events}, its result comes back. */
+    NodeOutcome stream(Node node, AgentContext context, Consumer<AgentEvent> events) {
+        return runWithPolicy(node, context, retryCount -> tryStream(node, context, events, retryCount));
     }
 
     private AgentResult tryStream(Node node, AgentContext context,
-                                  FluxSink<AgentEvent> sink, int retryCount) {
+                                  Consumer<AgentEvent> events, int retryCount) {
         try {
             CircuitBreakerPolicy cb = node.circuitBreaker();
             AgentResult result = cb != null
-                    ? cb.execute(node.name(), () -> consumeStream(node, context, sink))
-                    : consumeStream(node, context, sink);
+                    ? cb.execute(node.name(), () -> consumeStream(node, context, events))
+                    : consumeStream(node, context, events);
             AgentError err = result.error();
             if (err != null) {
                 return AgentResult.failed(err.withRetryCount(retryCount));
@@ -56,18 +57,18 @@ final class NodeRunner {
     }
 
     /**
-     * Drains the node's event stream into {@code sink} and returns the result
+     * Drains the node's event stream into {@code events} and returns the result
      * carried by the terminal {@link AgentEvent.Completed} event.
      */
     private static AgentResult consumeStream(Node node, AgentContext context,
-                                             FluxSink<AgentEvent> sink) {
+                                             Consumer<AgentEvent> events) {
         AgentResult result = null;
         for (AgentEvent event : node.executeStream(context).toIterable()) {
             if (event instanceof AgentEvent.Completed completed) {
                 result = completed.result();
             }
             else {
-                sink.next(event);
+                events.accept(event);
             }
         }
         if (result == null) {

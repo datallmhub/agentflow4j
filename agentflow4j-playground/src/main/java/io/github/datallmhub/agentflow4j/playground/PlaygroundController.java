@@ -131,6 +131,11 @@ class PlaygroundController {
 
     private void dispatch(SseEmitter emitter, AgentEvent event,
                           String agentName, PlaygroundSession session) {
+        if (event instanceof AgentEvent.Scoped scoped) {
+            // A branch of a parallel wave: shown like any other event.
+            dispatch(emitter, scoped.event(), agentName, session);
+            return;
+        }
         try {
             if (event instanceof AgentEvent.Token token) {
                 send(emitter, "token", token.chunk());

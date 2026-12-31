@@ -63,9 +63,9 @@ An approval can be checked and attributed: an `ApprovalVerifier` refuses it befo
 
 ### G-05. An approval pauses only the branch it gates
 
-**Checked by test.** [`AgentGraphParallelTests`][graph-tests]`.approvalPausesOnlyTheGatedBranch` and `.aJoinWaitsForABranchHeldBackByApproval`.
+**Checked by test.** [`AgentGraphParallelTests`][graph-tests]`.approvalPausesOnlyTheGatedBranch` and `.aJoinWaitsForABranchHeldBackByApproval`. The streaming path, where the branches also run concurrently, is covered by `.approvalPausesOnlyTheGatedBranchOfAStreamedWave`.
 
-**Limit.** In streaming mode branches are visited one after another, so nothing runs concurrently there.
+**Limit.** `resume` is blocking: a streamed run paused for an approval does not continue as a stream.
 
 ### G-06. A rerun does not repeat a node that already ran
 

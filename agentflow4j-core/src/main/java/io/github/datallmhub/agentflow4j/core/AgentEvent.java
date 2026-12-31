@@ -1,6 +1,7 @@
 package io.github.datallmhub.agentflow4j.core;
 
 import java.util.Map;
+import java.util.Objects;
 
 public sealed interface AgentEvent {
 
@@ -17,6 +18,19 @@ public sealed interface AgentEvent {
     record NodeTransition(String from, String to) implements AgentEvent {}
 
     record Completed(AgentResult result) implements AgentEvent {}
+
+    /**
+     * An event of {@code node} while it runs next to other nodes of the same
+     * parallel wave. The events of one node keep their order; those of
+     * different nodes may interleave. A node that runs alone emits its events
+     * unwrapped.
+     */
+    record Scoped(String node, AgentEvent event) implements AgentEvent {
+        public Scoped {
+            Objects.requireNonNull(node, "node");
+            Objects.requireNonNull(event, "event");
+        }
+    }
 
     static Completed completed(AgentResult result) {
         return new Completed(result);

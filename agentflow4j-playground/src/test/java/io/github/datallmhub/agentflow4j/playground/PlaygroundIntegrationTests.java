@@ -49,6 +49,23 @@ class PlaygroundIntegrationTests {
                 }
             };
         }
+
+        @Bean
+        Agent brancher() {
+            return new Agent() {
+                @Override
+                public AgentResult execute(io.github.datallmhub.agentflow4j.core.AgentContext context) {
+                    return AgentResult.ofText("left right");
+                }
+                @Override
+                public Flux<AgentEvent> executeStream(io.github.datallmhub.agentflow4j.core.AgentContext context) {
+                    return Flux.just(
+                            new AgentEvent.Scoped("a", AgentEvent.token("left ")),
+                            new AgentEvent.Scoped("b", AgentEvent.token("right")),
+                            AgentEvent.completed(AgentResult.ofText("left right")));
+                }
+            };
+        }
     }
 
     private ConfigurableApplicationContext start() {
@@ -82,6 +99,19 @@ class PlaygroundIntegrationTests {
                     // Spring Framework 7 writes a space after the colon; SSE clients ignore it.
                     .containsPattern("data: ?hello ")
                     .containsPattern("data: ?world")
+                    .contains("event:completed");
+        }
+    }
+
+    @Test
+    void chatStreamsTheTokensOfParallelBranches() throws Exception {
+        try (ConfigurableApplicationContext ctx = start()) {
+            int port = port(ctx);
+            String payload = readSse(port, "brancher", "hi");
+            assertThat(payload)
+                    .contains("event:token")
+                    .containsPattern("data: ?left ")
+                    .containsPattern("data: ?right")
                     .contains("event:completed");
         }
     }
