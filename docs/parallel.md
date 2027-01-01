@@ -70,7 +70,29 @@ A skipped node keeps the state of its first run, and `Edge.onResult` predicates 
 
 ## Streaming
 
-`invokeStream` visits branches one after another, in declaration order: a single ordered event stream cannot interleave concurrent nodes. The result is the same, the execution is not concurrent.
+*Available from 1.2.0. Earlier versions visit the branches one after another, in declaration order.*
+
+`invokeStream` runs the branches of a wave concurrently, on the same bounded pool as `invoke`: at most `maxConcurrency` threads.
+
+A node alone on its frontier emits its events as they are, so the stream of a sequential graph is unchanged. A node that shares its frontier, a parallel branch or a branch that a join waits for, emits its events wrapped in `AgentEvent.Scoped(node, event)`, which names the node that produced the event:
+
+- the events of one node keep their order; those of different nodes may interleave;
+- the `NodeTransition` events into a node arrive before it starts, and those out of the branches of a wave after every branch has finished;
+- `Completed` stays the single last event.
+
+```java
+graph.invokeStream(AgentContext.of("compare both"))
+    .subscribe(event -> {
+        if (event instanceof AgentEvent.Scoped s && s.event() instanceof AgentEvent.Token t) {
+            ui.append(s.node(), t.chunk());     // one pane per branch
+        }
+        else if (event instanceof AgentEvent.Token t) {
+            ui.append("main", t.chunk());
+        }
+    });
+```
+
+The run timeout, checkpoints, approval and budget interrupts and the `ErrorPolicy` behave as on `invoke`: one checkpoint per wave, branches still running at the deadline are cancelled and stop emitting, and an interrupt in one branch is reported once the other branches of the wave have finished. Disposing the subscription cancels the branches that are still running.
 
 ## Limits
 

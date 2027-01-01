@@ -99,11 +99,16 @@ class AgentGraphLifecycleHooksTests {
                 .listener(listener)
                 .build();
 
+        graph.invoke(AgentContext.of("go"), RunOptions.ofRunId("run-1"));
+        List<String> invoked = List.copyOf(listener.events);
+        listener.events.clear();
+
         graph.invokeStream(AgentContext.of("go"), RunOptions.ofRunId("run-2")).blockLast();
 
         assertThat(listener.events).containsExactly(
                 "checkpoint:a", "exit:a", "checkpoint:payment.transfer",
-                "approval:payment.transfer", "checkpoint:payment.transfer", "exit:payment.transfer");
+                "approval:payment.transfer", "exit:payment.transfer", "checkpoint:payment.transfer");
+        assertThat(listener.events).isEqualTo(invoked);
     }
 
     @Test

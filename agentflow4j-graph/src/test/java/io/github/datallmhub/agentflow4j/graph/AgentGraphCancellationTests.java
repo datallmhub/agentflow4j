@@ -3,6 +3,7 @@ package io.github.datallmhub.agentflow4j.graph;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -14,8 +15,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.datallmhub.agentflow4j.core.Agent;
 import io.github.datallmhub.agentflow4j.core.AgentContext;
+import io.github.datallmhub.agentflow4j.core.AgentEvent;
 import io.github.datallmhub.agentflow4j.core.AgentResult;
 import org.junit.jupiter.api.Test;
+import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -44,6 +48,106 @@ class AgentGraphCancellationTests {
         assertThat(result.error().cause())
                 .isInstanceOf(TimeoutException.class)
                 .hasMessageContaining("while running node 'slow'");
+        assertThat(slowInterrupted.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void aStreamedBranchStillRunningAtTheDeadlineIsCancelled() throws Exception {
+        CountDownLatch slowInterrupted = new CountDownLatch(1);
+        Agent slowStreaming = new Agent() {
+            @Override
+            public AgentResult execute(AgentContext context) {
+                return AgentResult.ofText("late");
+            }
+
+            @Override
+            public Flux<AgentEvent> executeStream(AgentContext context) {
+                // Emits a token, then never completes.
+                return Flux.concat(Flux.just(AgentEvent.token("s1")), Flux.<AgentEvent>never())
+                        .doOnCancel(slowInterrupted::countDown);
+            }
+        };
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("fork", ctx -> AgentResult.ofText("fork"))
+                .addNode("fast", ctx -> AgentResult.ofText("fast"))
+                .addNode("slow", slowStreaming)
+                .addEdge("fork", "fast")
+                .addEdge("fork", "slow")
+                .build();
+
+        long start = System.nanoTime();
+        List<AgentEvent> events = graph.invokeStream(AgentContext.of("go"),
+                RunOptions.ofTimeout(Duration.ofMillis(300))).collectList().block(Duration.ofSeconds(10));
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+        assertThat(elapsedMs).isLessThan(5_000);
+        assertThat(events).contains(new AgentEvent.Scoped("slow", AgentEvent.token("s1")));
+        assertThat(events.get(events.size() - 1)).isInstanceOfSatisfying(AgentEvent.Completed.class, c -> {
+            assertThat(c.result().error().nodeName()).isEqualTo("slow");
+            assertThat(c.result().error().cause())
+                    .isInstanceOf(TimeoutException.class)
+                    .hasMessageContaining("while running node 'slow'");
+        });
+        assertThat(slowInterrupted.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void disposingAStreamedRunCancelsTheBranchesOfItsWave() throws Exception {
+        CountDownLatch bothEntered = new CountDownLatch(2);
+        CountDownLatch bothInterrupted = new CountDownLatch(2);
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("fork", ctx -> AgentResult.ofText("fork"))
+                .addNode("slow", blockingUntilInterrupted(bothEntered, bothInterrupted))
+                .addNode("slower", blockingUntilInterrupted(bothEntered, bothInterrupted))
+                .addEdge("fork", "slow")
+                .addEdge("fork", "slower")
+                .build();
+
+        Disposable run = graph.invokeStream(AgentContext.of("go")).subscribe();
+        assertThat(bothEntered.await(5, TimeUnit.SECONDS)).isTrue();
+        run.dispose();
+
+        assertThat(bothInterrupted.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void cancellingFromOnNextCancelsTheBranchesOfTheWave() throws Exception {
+        CountDownLatch slowEntered = new CountDownLatch(1);
+        CountDownLatch slowInterrupted = new CountDownLatch(1);
+        Agent talking = new Agent() {
+            @Override
+            public AgentResult execute(AgentContext context) {
+                return AgentResult.ofText("hi");
+            }
+
+            @Override
+            public Flux<AgentEvent> executeStream(AgentContext context) {
+                return Flux.defer(() -> {
+                    try {
+                        // Speaks once the other branch is running.
+                        slowEntered.await(5, TimeUnit.SECONDS);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return Flux.just(AgentEvent.token("hi"), AgentEvent.completed(AgentResult.ofText("hi")));
+                });
+            }
+        };
+        AgentGraph graph = AgentGraph.builder()
+                .addNode("fork", ctx -> AgentResult.ofText("fork"))
+                .addNode("talking", talking)
+                .addNode("slow", blockingUntilInterrupted(slowEntered, slowInterrupted))
+                .addEdge("fork", "talking")
+                .addEdge("fork", "slow")
+                .build();
+
+        // takeUntil cancels from inside onNext, on the thread that emitted the event.
+        AgentEvent last = graph.invokeStream(AgentContext.of("go"))
+                .takeUntil(e -> e instanceof AgentEvent.Scoped)
+                .blockLast(Duration.ofSeconds(10));
+
+        assertThat(last).isEqualTo(new AgentEvent.Scoped("talking", AgentEvent.token("hi")));
         assertThat(slowInterrupted.await(5, TimeUnit.SECONDS)).isTrue();
     }
 

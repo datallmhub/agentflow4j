@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import io.github.datallmhub.agentflow4j.core.Agent;
 import io.github.datallmhub.agentflow4j.core.AgentContext;
@@ -18,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.FluxSink;
 import reactor.core.scheduler.Schedulers;
 
 public final class AgentGraph implements Agent {
@@ -134,6 +136,11 @@ public final class AgentGraph implements Agent {
     public AgentResult invoke(AgentContext initial, RunOptions options) {
         Objects.requireNonNull(initial, "initial");
         Objects.requireNonNull(options, "options");
+        return start(initial, options, null);
+    }
+
+    /** Starts a run from the entry node; with a {@code sink}, its events are streamed there. */
+    private AgentResult start(AgentContext initial, RunOptions options, @Nullable FluxSink<AgentEvent> sink) {
         String runId = options.runId();
         AgentContext start = withoutUnverifiedApprovals(initial);
         long revision = 0L;
@@ -142,7 +149,7 @@ public final class AgentGraph implements Agent {
                     new Checkpoint(runId, entryNode, start, 0, null)).revision();
         }
         return run(start, List.of(entryNode), 0, runId, deadline(options.timeout()),
-                Set.of(), Map.of(), revision, recorderFor(runId));
+                Set.of(), Map.of(), revision, recorderFor(runId), sink);
     }
 
     private RunRecorder recorderFor(@Nullable String runId) {
@@ -277,7 +284,7 @@ public final class AgentGraph implements Agent {
             return AgentResult.interrupted(new InterruptRequest(reason, options.rejectedNodes()));
         }
         return run(context, frontier, cp.iterations(), runId, null, completed, cp.resultRoutes(),
-                cp.revision(), recorder);
+                cp.revision(), recorder, null);
     }
 
     @Nullable
@@ -300,11 +307,17 @@ public final class AgentGraph implements Agent {
      * frontier. A node with several outgoing {@link Edge.Direct} edges fans
      * out; a node that several branches lead to runs once, after the wave that
      * produced it.
+     *
+     * <p>With a {@code sink}, the run is streamed: a node alone on its
+     * frontier emits its events as they are, a node that shares it emits
+     * theirs wrapped in {@link AgentEvent.Scoped}, and the transitions out of
+     * a wave are emitted before the next wave starts.
      */
     private AgentResult run(AgentContext context, List<String> startFrontier,
                             int startIterations, @Nullable String runId,
                             @Nullable Long deadlineNanos, Set<String> alreadyCompleted,
-                            Map<String, String> startRoutes, long startRevision, RunRecorder recorder) {
+                            Map<String, String> startRoutes, long startRevision, RunRecorder recorder,
+                            @Nullable FluxSink<AgentEvent> sink) {
         log.info("graph.start: graph={}", name);
         List<String> frontier = List.copyOf(startFrontier);
         // Nodes a previous attempt of this run completed. Each entry is consumed
@@ -318,10 +331,13 @@ public final class AgentGraph implements Agent {
         AgentResult lastResult = null;
         int iterations = startIterations;
         CheckpointStore store = checkpointStore;
+        // Emitted when the next wave starts, so a run that stops before it emits none.
+        List<AgentEvent> transitions = new ArrayList<>();
 
         while (!frontier.isEmpty()) {
             String head = frontier.get(0);
-            if (Thread.currentThread().isInterrupted()) {
+            // A subscriber that cancels from its own onNext does not interrupt this thread.
+            if (Thread.currentThread().isInterrupted() || (sink != null && sink.isCancelled())) {
                 AgentError err = AgentError.of(head,
                         new InterruptedException("Graph execution interrupted"));
                 recorder.error(head, "interrupted");
@@ -342,6 +358,10 @@ public final class AgentGraph implements Agent {
                 recorder.error(head, "max iterations exceeded");
                 dispatcher.notifyError(head, err);
                 return AgentResult.failed(err);
+            }
+            if (sink != null) {
+                transitions.forEach(sink::next);
+                transitions.clear();
             }
 
             // A join waits for every predecessor that is still on this frontier,
@@ -374,7 +394,7 @@ public final class AgentGraph implements Agent {
                 }
             }
             List<NodeAttempt> attempts = toRun.isEmpty() ? List.of()
-                    : runWave(toRun, context, recorder, deadlineNanos);
+                    : runWave(toRun, context, recorder, deadlineNanos, sink, frontier.size() > 1);
 
             // A node held back by an ApprovalGate never ran: it stays on the frontier.
             List<String> pending = new ArrayList<>();
@@ -492,6 +512,7 @@ public final class AgentGraph implements Agent {
                 for (String successor : routing.nextNodes(attempt.node, context, attempt.result)) {
                     recorder.transition(attempt.node, successor);
                     dispatcher.notifyTransition(attempt.node, successor);
+                    transitions.add(AgentEvent.transition(attempt.node, successor));
                 }
             }
             frontier = next;
@@ -511,18 +532,44 @@ public final class AgentGraph implements Agent {
      * running, but nothing it returns is used. A node running alone stays on
      * the caller's thread and is not interrupted: the deadline is checked when
      * it returns.
+     *
+     * <p>When streamed, a node that shares its frontier with others emits its
+     * events wrapped in {@link AgentEvent.Scoped}. The branches hand their
+     * events to the caller's thread, which alone emits them, until the wave has
+     * settled: a cancelled branch that keeps running emits nothing more, and
+     * the subscriber never runs on a branch thread the wave may interrupt.
      */
     private List<NodeAttempt> runWave(List<String> frontier, AgentContext context, RunRecorder recorder,
-                                      @Nullable Long deadlineNanos) {
+                                      @Nullable Long deadlineNanos, @Nullable FluxSink<AgentEvent> sink,
+                                      boolean shared) {
         if (frontier.size() == 1) {
-            return List.of(attemptNode(frontier.get(0), context, recorder));
+            String node = frontier.get(0);
+            Consumer<AgentEvent> events = sink == null ? null
+                    : shared ? event -> sink.next(new AgentEvent.Scoped(node, event)) : sink::next;
+            return List.of(attemptNode(node, context, recorder, events));
         }
         int threads = Math.min(maxConcurrency, frontier.size());
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.BlockingQueue<BranchEvent> queue =
+                sink == null ? null : new java.util.concurrent.LinkedBlockingQueue<>();
         try {
             List<java.util.concurrent.Future<NodeAttempt>> futures = new ArrayList<>(frontier.size());
             for (String node : frontier) {
-                futures.add(pool.submit(() -> attemptNode(node, context, recorder)));
+                if (queue == null) {
+                    futures.add(pool.submit(() -> attemptNode(node, context, recorder, null)));
+                    continue;
+                }
+                futures.add(pool.submit(() -> {
+                    try {
+                        return attemptNode(node, context, recorder, event -> queue.add(new BranchEvent(node, event)));
+                    }
+                    finally {
+                        queue.add(new BranchEvent(node, null));
+                    }
+                }));
+            }
+            if (queue != null) {
+                forwardBranchEvents(queue, frontier.size(), sink, deadlineNanos);
             }
             List<NodeAttempt> attempts = new ArrayList<>(frontier.size());
             for (int i = 0; i < futures.size(); i++) {
@@ -548,10 +595,59 @@ public final class AgentGraph implements Agent {
                     break;
                 }
             }
+            if (queue != null) {
+                // A branch that finished between the deadline and the settling keeps its
+                // result, so its last events are emitted too; a cancelled one's are dropped.
+                List<BranchEvent> late = new ArrayList<>();
+                queue.drainTo(late);
+                for (BranchEvent event : late) {
+                    java.util.concurrent.Future<NodeAttempt> future = futures.get(frontier.indexOf(event.node()));
+                    if (event.event() != null && future.isDone() && !future.isCancelled()) {
+                        sink.next(new AgentEvent.Scoped(event.node(), event.event()));
+                    }
+                }
+            }
             return attempts;
         }
         finally {
             pool.shutdownNow();
+        }
+    }
+
+    /** An event of a branch, or with no event, the sign that the branch has finished. */
+    private record BranchEvent(String node, @Nullable AgentEvent event) {}
+
+    /**
+     * Emits the events of the branches of a wave, on the caller's thread,
+     * until every branch has finished, the deadline has passed, the caller
+     * is interrupted or the subscriber has cancelled.
+     */
+    private static void forwardBranchEvents(java.util.concurrent.BlockingQueue<BranchEvent> queue, int branches,
+                                            FluxSink<AgentEvent> sink, @Nullable Long deadlineNanos) {
+        int running = branches;
+        try {
+            while (running > 0) {
+                BranchEvent next = deadlineNanos == null ? queue.take()
+                        : queue.poll(deadlineNanos - System.nanoTime(), java.util.concurrent.TimeUnit.NANOSECONDS);
+                if (next == null) {
+                    return;
+                }
+                if (next.event() == null) {
+                    running--;
+                }
+                else {
+                    sink.next(new AgentEvent.Scoped(next.node(), next.event()));
+                    if (sink.isCancelled()) {
+                        // Cancelled from onNext, on this thread: settle the wave as if interrupted.
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        }
+        catch (InterruptedException ex) {
+            // The wave is settled by the caller, which sees the interruption.
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -588,8 +684,12 @@ public final class AgentGraph implements Agent {
         return new NodeAttempt(node, AgentResult.failed(AgentError.of(node, cause)), false);
     }
 
-    /** Runs a single node: approval gate, retries, budget, state policy, listeners. */
-    private NodeAttempt attemptNode(String nodeName, AgentContext context, RunRecorder recorder) {
+    /**
+     * Runs a single node: approval gate, retries, budget, state policy, listeners.
+     * With {@code events}, the node is streamed and its events go there.
+     */
+    private NodeAttempt attemptNode(String nodeName, AgentContext context, RunRecorder recorder,
+                                    @Nullable Consumer<AgentEvent> events) {
         Node node = nodes.get(nodeName);
         recorder.enter(nodeName);
         dispatcher.notifyEnter(nodeName, context);
@@ -602,7 +702,9 @@ public final class AgentGraph implements Agent {
             return new NodeAttempt(nodeName, approvalInterrupt, true);
         }
 
-        NodeOutcome outcome = enforceStatePolicy(nodeName, nodeRunner.execute(node, context));
+        NodeOutcome outcome = enforceStatePolicy(nodeName, events == null
+                ? nodeRunner.execute(node, context)
+                : nodeRunner.stream(node, context, events));
         recorder.exit(nodeName, outcome.durationNanos());
         dispatcher.notifyToolCalls(nodeName, outcome.result());
         dispatcher.notifyExit(nodeName, outcome.result(), outcome.durationNanos());
@@ -693,143 +795,9 @@ public final class AgentGraph implements Agent {
         // on the subscriber's thread. subscribeOn(boundedElastic) ensures that thread
         // is always blocking-capable, even when the caller is a Netty/WebFlux event loop.
         return Flux.<AgentEvent>create(sink -> {
-            String runId = options.runId();
-            Long deadlineNanos = deadline(options.timeout());
-            CheckpointStore store = checkpointStore;
-            RunRecorder recorder = recorderFor(runId);
             try {
-                log.info("graph.start: graph={}", name);
-                AgentContext context = withoutUnverifiedApprovals(initial);
-                String currentNode = entryNode;
-                // Streaming visits branches one after another: a single ordered
-                // event stream cannot interleave concurrent nodes.
-                List<String> queued = new ArrayList<>();
-                AgentResult lastResult = null;
-                String previousNode = null;
-                int iterations = 0;
-                long revision = 0L;
-                if (runId != null && store != null) {
-                    revision = checkpoints.start(store,
-                            new Checkpoint(runId, entryNode, context, 0, null)).revision();
-                }
-
-                while (currentNode != null) {
-                    if (deadlineNanos != null && System.nanoTime() > deadlineNanos) {
-                        AgentError err = AgentError.of(currentNode,
-                                new java.util.concurrent.TimeoutException(
-                                        "Graph exceeded timeout before entering node '" + currentNode + "'"));
-                        recorder.error(currentNode, "timeout");
-                        dispatcher.notifyError(currentNode, err);
-                        sink.next(AgentEvent.completed(AgentResult.failed(err)));
-                        sink.complete();
-                        return;
-                    }
-                    if (++iterations > maxIterations) {
-                        AgentError err = AgentError.of(currentNode,
-                                new IllegalStateException("Max iterations exceeded: " + maxIterations));
-                        recorder.error(currentNode, "max iterations exceeded");
-                        recorder.complete("failed at " + currentNode);
-                        sink.next(AgentEvent.completed(AgentResult.failed(err)));
-                        sink.complete();
-                        return;
-                    }
-
-                    if (previousNode != null) {
-                        recorder.transition(previousNode, currentNode);
-                        sink.next(AgentEvent.transition(previousNode, currentNode));
-                        dispatcher.notifyTransition(previousNode, currentNode);
-                    }
-
-                    Node node = nodes.get(currentNode);
-                    recorder.enter(currentNode);
-                    dispatcher.notifyEnter(currentNode, context);
-
-                    AgentResult approvalInterrupt = gateApproval(currentNode, context);
-                    if (approvalInterrupt != null) {
-                        recorder.approvalRequired(currentNode, approvalInterrupt.interrupt().reason());
-                        dispatcher.notifyApprovalRequired((ApprovalRequest) approvalInterrupt.interrupt().payload());
-                        if (runId != null && store != null) {
-                            checkpoints.save(store, new Checkpoint(runId, currentNode, context,
-                                    iterations - 1, approvalInterrupt.interrupt()).withRevision(revision));
-                        }
-                        dispatcher.notifyExit(currentNode, approvalInterrupt, 0L);
-                        recorder.complete("approval required at " + currentNode);
-                        dispatcher.notifyGraphComplete(approvalInterrupt);
-                        sink.next(AgentEvent.completed(approvalInterrupt));
-                        sink.complete();
-                        return;
-                    }
-
-                    NodeOutcome outcome = nodeRunner.stream(node, context, sink);
-                    outcome = enforceStatePolicy(currentNode, outcome);
-                    recorder.exit(currentNode, outcome.durationNanos());
-                    dispatcher.notifyToolCalls(currentNode, outcome.result());
-                    dispatcher.notifyExit(currentNode, outcome.result(), outcome.durationNanos());
-
-                    if (outcome.result().hasError()) {
-                        AgentError err = outcome.result().error();
-                        if (err != null && err.cause() instanceof StatePolicyViolation spv) {
-                            recorder.stateDenied(currentNode, spv.reason());
-                        } else {
-                            recorder.error(currentNode, errorMessage(err));
-                        }
-                        dispatcher.notifyError(currentNode, err);
-                        if (errorPolicy == ErrorPolicy.FAIL_FAST) {
-                            recorder.complete("failed at " + currentNode);
-                            sink.next(AgentEvent.completed(outcome.result()));
-                            sink.complete();
-                            return;
-                        }
-                        lastResult = outcome.result();
-                    }
-                    else {
-                        context = context.applyResult(outcome.result());
-                        lastResult = outcome.result();
-                    }
-
-                    if (outcome.result().isInterrupted()) {
-                        String reason = outcome.result().interrupt().reason();
-                        if (reason.startsWith("budget.exceeded")) {
-                            recorder.budgetExceeded(currentNode, reason);
-                            dispatcher.notifyBudgetExceeded(currentNode, outcome.result().interrupt());
-                        }
-                        reportToolApprovalRequired(currentNode, outcome.result().interrupt(), recorder);
-                        if (runId != null && store != null) {
-                            checkpoints.save(store, new Checkpoint(runId, currentNode, context,
-                                    iterations - 1, outcome.result().interrupt()).withRevision(revision));
-                        }
-                        recorder.complete("interrupted at " + currentNode + ": " + reason);
-                        dispatcher.notifyGraphComplete(outcome.result());
-                        sink.next(AgentEvent.completed(outcome.result()));
-                        sink.complete();
-                        return;
-                    }
-
-                    List<String> successors = routing.nextNodes(currentNode, context, lastResult);
-                    for (String successor : successors) {
-                        if (!queued.contains(successor)) {
-                            queued.add(successor);
-                        }
-                    }
-                    String next = queued.isEmpty() ? null : queued.remove(0);
-                    if (runId != null && store != null) {
-                        if (next != null) {
-                            revision = checkpoints.save(store, new Checkpoint(runId, next, context,
-                                    iterations, null).withRevision(revision)).revision();
-                        }
-                        else {
-                            checkpoints.delete(store, runId, revision);
-                        }
-                    }
-
-                    previousNode = currentNode;
-                    currentNode = next;
-                }
-
-                AgentResult finalResult = lastResult != null ? lastResult : AgentResult.ofText(null);
-                recorder.complete("completed");
-                dispatcher.notifyGraphComplete(finalResult);
-                sink.next(AgentEvent.completed(finalResult));
+                AgentResult result = start(initial, options, sink);
+                sink.next(AgentEvent.completed(result));
                 sink.complete();
             }
             catch (Throwable t) {

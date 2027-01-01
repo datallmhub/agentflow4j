@@ -12,6 +12,7 @@ graph.invokeStream(AgentContext.of("hello"))
             case AgentEvent.NodeTransition x -> System.out.println("\n--> " + x.to());
             case AgentEvent.ToolCallStart s  -> System.out.println("[tool] " + s.toolName());
             case AgentEvent.ToolCallEnd e    -> System.out.println("[done] " + e.record().name());
+            case AgentEvent.Scoped s         -> System.out.println("[" + s.node() + "] " + s.event());
             case AgentEvent.Completed c      -> System.out.println("\n[graph done]");
         }
     });
@@ -19,7 +20,7 @@ graph.invokeStream(AgentContext.of("hello"))
 
 ## Event types
 
-`AgentEvent` is a sealed interface with five cases:
+`AgentEvent` is a sealed interface with six cases:
 
 | Event | When |
 |---|---|
@@ -27,7 +28,10 @@ graph.invokeStream(AgentContext.of("hello"))
 | `ToolCallStart(name, args)` | A tool/function is about to execute |
 | `ToolCallEnd(record)` | A tool/function returned a result |
 | `NodeTransition(from, to)` | The graph moves from one node to the next |
+| `Scoped(node, event)` | One of the events above, from a node running in a [parallel wave](parallel.md#streaming) |
 | `Completed(result)` | Terminal event: carries the final `AgentResult` |
+
+`Scoped` is new in 1.2.0. A `switch` that lists every case without a `default` needs a `Scoped` case, and code that only looks for `Token` events should unwrap `Scoped` to see the tokens of parallel branches.
 
 ## Use cases
 

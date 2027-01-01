@@ -149,6 +149,7 @@ fun observe(graph: AgentGraph, context: AgentContext): Disposable =
             is AgentEvent.ToolCallStart -> println("Calling ${event.toolName()}")
             is AgentEvent.ToolCallEnd -> println("${event.record().name()} finished")
             is AgentEvent.NodeTransition -> println("${event.from()} -> ${event.to()}")
+            is AgentEvent.Scoped -> println("[${event.node()}] ${event.event()}")
             is AgentEvent.Completed -> println("Run completed: ${event.result().text() ?: "no text"}")
         }
     }
