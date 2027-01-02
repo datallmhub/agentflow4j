@@ -12,7 +12,8 @@ import io.github.datallmhub.agentflow4j.core.Experimental;
  * Their side effects may or may not have happened, and the graph cannot tell.
  *
  * <p>Once the outcome is known, {@link ResumeOptions#takingOver()} runs those
- * nodes again.
+ * nodes again, and {@link ResumeOptions#settling} continues after a node that
+ * did complete.
  */
 @Experimental
 public final class RunInDoubtException extends RuntimeException {
@@ -23,7 +24,8 @@ public final class RunInDoubtException extends RuntimeException {
     public RunInDoubtException(String runId, List<String> nodes) {
         super("Run '" + runId + "' was executing " + nodes + " at its last checkpoint: it is still"
                 + " running elsewhere, or it stopped before they finished and their side effects are"
-                + " unknown. Resume with ResumeOptions.takingOver() to run them again.");
+                + " unknown. Resume with ResumeOptions.takingOver() to run them again, or with"
+                + " ResumeOptions.settling(node, result) if they completed.");
         this.runId = runId;
         this.nodes = List.copyOf(nodes);
     }

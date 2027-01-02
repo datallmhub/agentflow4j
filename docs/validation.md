@@ -69,9 +69,9 @@ An approval can be checked and attributed: an `ApprovalVerifier` refuses it befo
 
 ### G-06. A rerun does not repeat a node that already ran
 
-**Checked by test.** [`AgentGraphRejectionTests`][graph-tests]`.rejectionReroutesWithoutReplayingSideEffects` and `.invalidatingANodeMakesItRunAgain`. A skipped node still takes the transition its result chose when it ran: `.aSkippedNodeTakesTheResultBasedTransitionItTookWhenItRan`.
+**Checked by test.** [`AgentGraphRejectionTests`][graph-tests]`.rejectionReroutesWithoutReplayingSideEffects` and `.invalidatingANodeMakesItRunAgain`. A skipped node still takes the transition its result chose when it ran: `.aSkippedNodeTakesTheResultBasedTransitionItTookWhenItRan`. A node in doubt that is settled with its result does not run again: [`AgentGraphSettleTests`][graph-tests]`.theRunContinuesFromTheNextNodeWithTheSettledResult`.
 
-**Limit.** The protection is per node. A node that crashes halfway through its own side effect is not covered: making one node idempotent is still the node's job. By default such a run is rerun from that node; with `exclusiveResume` it waits for a decision instead, see G-11.
+**Limit.** The protection is per node. A node that crashes halfway through its own side effect is not covered: making one node idempotent is still the node's job. By default such a run is rerun from that node; with `exclusiveResume` it waits for a decision instead, see G-11. If its side effect did happen, `ResumeOptions.settling` continues after it without running it again.
 
 ### G-07. Two branches cannot silently overwrite each other
 
@@ -101,7 +101,9 @@ An approval can be checked and attributed: an `ApprovalVerifier` refuses it befo
 
 **Checked by test.** [`AgentGraphExclusiveResumeTests`][graph-tests]`.aSecondResumeWhileTheFirstIsRunningIsRefused`, `.ofSeveralSimultaneousResumesOneRunsTheNode`, `.aRunThatStoppedMidNodeIsInDoubtUntilTakenOver` and `.aCallerThatLostTheRunStopsBeforeTheNextNode`. Over the JDBC store, with one graph per caller as separate instances would have: [`ExclusiveResumeJdbcTests`][checkpoint-tests]`.ofSeveralInstancesResumingTheSameRunOneRunsTheNode`.
 
-**Limit.** It is off by default: without `exclusiveResume(true)`, two `resume` calls for the same paused run each run the node, and a run that stopped in the middle of a node is rerun. The claim is atomic on the three built-in stores, and tested on H2, PostgreSQL, MySQL and Redis (`.ofSeveralInstancesResumingTheSameRunOneRunsTheNode` in the test classes of G-10). The JDBC store needs the `revision` column. On a custom store that does not override `saveIfUnchanged`, the check and the save are two steps: two callers arriving at the same instant can both get through. A caller that lost the run finishes the node it was executing before it finds out. The API is `@Experimental`.
+**Checked by test.** A run in doubt can also be settled with the result of the node: [`AgentGraphSettleTests`][graph-tests]`.theRunContinuesFromTheNextNodeWithTheSettledResult`, `.theSettledResultIsInTheNextCheckpoint`, `.theStatePolicyChecksTheSettledResult`, `.everyParallelBranchInDoubtNeedsADecision`, `.aNodeThatIsNotInDoubtCannotBeSettled` and `.settlingNeedsExclusiveResume`.
+
+**Limit.** It is off by default: without `exclusiveResume(true)`, two `resume` calls for the same paused run each run the node, and a run that stopped in the middle of a node is rerun. The claim is atomic on the three built-in stores, and tested on H2, PostgreSQL, MySQL and Redis (`.ofSeveralInstancesResumingTheSameRunOneRunsTheNode` in the test classes of G-10). The JDBC store needs the `revision` column. On a custom store that does not override `saveIfUnchanged`, the check and the save are two steps: two callers arriving at the same instant can both get through. A caller that lost the run finishes the node it was executing before it finds out. The graph takes a settled result as given: it does not check that the side effect happened. The API is `@Experimental`.
 
 ### G-13. A tool held for approval does not run until it is approved
 

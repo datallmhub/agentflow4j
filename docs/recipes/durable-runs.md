@@ -81,6 +81,7 @@ AgentGraph graph = AgentGraph.builder()
 
 - **One resume wins.** `resume(runId, ...)` first claims the run in the store. A second call for the same run fails with `RunInDoubtException` or `CheckpointConflictException` before any node runs.
 - **A run that stopped mid-node waits for you.** After a crash or a failed node, the graph cannot know whether the side effect of that node happened. `resume(runId)` fails with `RunInDoubtException`, which names the nodes concerned. Once you have checked, `resume(runId, ResumeOptions.none().takingOver())` runs them again.
+- **A node that did complete is not run twice.** If the refund was issued, say so and give its result: the run goes on from the next node. See [below](#settle-a-node-that-did-complete).
 - **A run id is in use once at a time.** `invoke` with a run id that already has a checkpoint fails: resume that run, or delete its checkpoint first.
 - **A caller that lost the run stops.** If a run is taken over while its first owner is still alive, the next checkpoint of that owner is refused and its run ends with a `CheckpointConflictException` instead of advancing a second time.
 
@@ -91,6 +92,27 @@ ALTER TABLE agent_checkpoint ADD COLUMN revision BIGINT DEFAULT 0 NOT NULL;
 ```
 
 A store of your own gets the same guarantee by overriding `saveIfUnchanged`; without it the check and the save are two steps, and two callers arriving at the same instant can still both get through. `exclusiveResume` is marked `@Experimental`: its API may change in a minor release.
+
+### Settle a node that did complete
+
+`takingOver()` repeats the side effect. When you have checked that it happened, pass the result instead:
+
+```java
+try {
+    graph.resume(runId);
+}
+catch (RunInDoubtException inDoubt) {
+    // inDoubt.nodes() is [refund], and the payment provider confirms refund R-42
+    graph.resume(runId, ResumeOptions.none().settling("refund", AgentResult.builder()
+            .text("refunded")
+            .stateUpdates(Map.of(REFUND_ID, "R-42"))
+            .build()));
+}
+```
+
+`refund` does not run again. Its result is treated like one the node returned: the `StatePolicy` checks its state writes, listeners and the run log see the node complete (with a duration of 0), and the next checkpoint holds it. The approval gate is not asked again.
+
+When parallel branches are in doubt, settle each of them, or add `takingOver()` to run the others again. Settling a run that is paused, a node that was not running, or a run of a graph without `exclusiveResume(true)` fails with an `IllegalStateException`, and nothing is claimed or run.
 
 ## The three failure modes, handled
 
